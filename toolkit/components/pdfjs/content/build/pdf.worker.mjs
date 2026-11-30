@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.261
- * pdfjsBuild = 9548d30dd
+ * pdfjsVersion = 7.0.274
+ * pdfjsBuild = 9e2f31c84
  */
 /******/ var __webpack_modules__ = ({
 
@@ -4769,7 +4769,9 @@ class BaseStream {
 // EXPORTS
 __webpack_require__.d(__webpack_exports__, {
   bidi: () => (/* binding */ bidi),
-  getMirroredChar: () => (/* binding */ getMirroredChar)
+  getMirroredChar: () => (/* binding */ getMirroredChar),
+  isRtlCodePoint: () => (/* binding */ isRtlCodePoint),
+  isStrongLtrCodePoint: () => (/* binding */ isStrongLtrCodePoint)
 });
 
 ;// ./src/core/bidi_tables.js
@@ -4855,6 +4857,21 @@ function getBidiClass(cp) {
   }
   return "L";
 }
+function isRtlClass(charType) {
+  return charType === "R" || charType === "AL" || charType === "AN";
+}
+function getCodePointClass(codePoint) {
+  if (!bmpClasses) {
+    initBidiClasses();
+  }
+  return getBidiClass(codePoint);
+}
+function isRtlCodePoint(codePoint) {
+  return isRtlClass(getCodePointClass(codePoint));
+}
+function isStrongLtrCodePoint(codePoint) {
+  return getCodePointClass(codePoint) === "L";
+}
 function isOdd(i) {
   return (i & 1) !== 0;
 }
@@ -4932,7 +4949,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
   for (i = 0; i < strLength; ++i) {
     const charCode = str.codePointAt(i);
     const charType = getBidiClass(charCode);
-    if (charType === "R" || charType === "AL" || charType === "AN") {
+    if (isRtlClass(charType)) {
       numBidi++;
     }
     types[i] = charType;
@@ -14492,12 +14509,12 @@ var fonts_utils = __webpack_require__(720);
 var wasm_loader = __webpack_require__(3070);
 // EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
 var fonts = __webpack_require__(837);
+// EXTERNAL MODULE: ./src/core/pattern.js
+var core_pattern = __webpack_require__(918);
 // EXTERNAL MODULE: ./src/core/encodings.js
 var encodings = /*#__PURE__*/__webpack_require__(8294);
 // EXTERNAL MODULE: ./src/core/standard_fonts.js
 var standard_fonts = __webpack_require__(8262);
-// EXTERNAL MODULE: ./src/core/pattern.js
-var core_pattern = __webpack_require__(918);
 // EXTERNAL MODULE: ./src/core/to_unicode_map.js
 var to_unicode_map = __webpack_require__(2346);
 // EXTERNAL MODULE: ./src/core/function.js
@@ -15835,6 +15852,9 @@ class PartialEvaluator {
       newOpList = operatorList;
       operatorList.addOp(util.OPS.paintFormXObjectBegin, args);
     }
+    if (matrix) {
+      initialState.ctm = util.Util.transform(initialState.ctm, matrix);
+    }
     await this.getOperatorList({
       stream: xobj,
       task,
@@ -16508,33 +16528,43 @@ class PartialEvaluator {
     shading,
     resources,
     localColorSpaceCache,
-    localShadingPatternCache
+    localShadingPatternCache,
+    transform
   }) {
-    let id = localShadingPatternCache.get(shading);
-    if (id) {
-      return id;
+    const cached = localShadingPatternCache.get(shading);
+    if (typeof cached === "string") {
+      return cached;
     }
-    let patternIR;
     try {
-      const shadingFill = await core_pattern.Pattern.parseShading(shading, this.xref, resources, this._pdfFunctionFactory, this.globalColorSpaceCache, localColorSpaceCache);
-      patternIR = shadingFill.getIR();
+      const parsed = cached?.parsed ?? (await core_pattern.Pattern.parseShading(shading, this.xref, resources, this._pdfFunctionFactory, this.globalColorSpaceCache, localColorSpaceCache));
+      if (!(parsed instanceof core_pattern.FunctionBasedShading)) {
+        const id = this._sendShadingPattern(parsed.getIR());
+        localShadingPatternCache.set(shading, id);
+        return id;
+      }
+      const entry = cached ?? {
+        parsed,
+        ids: new Map()
+      };
+      const grid = parsed.getSamplingGrid(transform);
+      const id = entry.ids.getOrInsertComputed(grid.join(","), () => this._sendShadingPattern(parsed.getIR(grid)));
+      localShadingPatternCache.set(shading, entry);
+      return id;
     } catch (reason) {
       if (reason instanceof util.AbortException) {
         return null;
       }
       if (this.options.ignoreErrors) {
         (0,util.warn)(`parseShading - ignoring shading: "${reason}".`);
-        localShadingPatternCache.set(shading, null);
         return null;
       }
       throw reason;
     }
-    id = `pattern_${this.idFactory.createObjId()}`;
+  }
+  _sendShadingPattern(patternIR) {
+    let id = `pattern_${this.idFactory.createObjId()}`;
     if (this.parsingType3Font) {
       id = `${this.idFactory.getDocId()}_type3_${id}`;
-    }
-    localShadingPatternCache.set(shading, id);
-    if (this.parsingType3Font) {
       const buffer = (0,obj_bin_transform_core.compilePatternInfo)(patternIR);
       this.handler.send("commonobj", [id, "Pattern", buffer], [buffer]);
     } else {
@@ -16542,7 +16572,7 @@ class PartialEvaluator {
     }
     return id;
   }
-  async handleColorN(operatorList, fn, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs) {
+  async handleColorN(operatorList, fn, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs, baseTransform) {
     const patternName = args.pop();
     if (patternName instanceof primitives.Name) {
       const rawPattern = patterns.getRaw(patternName.name);
@@ -16564,14 +16594,15 @@ class PartialEvaluator {
           return this.handleTilingType(fn, color, resources, pattern, dict, operatorList, task, localTilingPatternCache, seenRefs);
         } else if (typeNum === PatternType.SHADING) {
           const shading = dict.get("Shading");
+          const matrix = (0,core_utils.lookupMatrix)(dict.getArray("Matrix"), null);
           const objId = await this.parseShading({
             shading,
             resources,
             localColorSpaceCache,
-            localShadingPatternCache
+            localShadingPatternCache,
+            transform: matrix ? util.Util.transform(baseTransform, matrix) : baseTransform
           });
           if (objId) {
-            const matrix = (0,core_utils.lookupMatrix)(dict.getArray("Matrix"), null);
             operatorList.addOp(fn, ["Shading", objId, matrix]);
           }
           return undefined;
@@ -16621,6 +16652,7 @@ class PartialEvaluator {
     const localShadingPatternCache = new Map();
     const xobjs = resources.get("XObject") || primitives.Dict.empty;
     const patterns = resources.get("Pattern") || primitives.Dict.empty;
+    const baseTransform = initialState.ctm;
     const stateManager = new StateManager(initialState);
     const preprocessor = new EvaluatorPreprocessor(stream, xref, stateManager);
     const timeSlotManager = new TimeSlotManager();
@@ -16897,55 +16929,29 @@ class PartialEvaluator {
             args = [colorspace_utils.ColorSpaceUtils.rgb.getRgbHex(args, 0)];
             break;
           case util.OPS.setFillColorN:
-            cs = stateManager.state.patternFillColorSpace;
-            if (!cs) {
-              if ((0,core_utils.isNumberArray)(args, null)) {
-                args = [colorspace_utils.ColorSpaceUtils.gray.getRgbHex(args, 0)];
-                fn = util.OPS.setFillRGBColor;
-                break;
-              }
-              args = [];
-              fn = util.OPS.setFillTransparent;
-              break;
-            }
-            if (cs.name === "Pattern") {
-              if (!Array.isArray(args)) {
-                continue;
-              }
-              next(self.handleColorN(operatorList, util.OPS.setFillColorN, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs));
-              return;
-            }
-            if (!(0,core_utils.isNumberArray)(args, null)) {
-              continue;
-            }
-            args = [cs.getRgbHex(args, 0)];
-            fn = util.OPS.setFillRGBColor;
-            break;
           case util.OPS.setStrokeColorN:
-            cs = stateManager.state.patternStrokeColorSpace;
-            if (!cs) {
-              if ((0,core_utils.isNumberArray)(args, null)) {
-                args = [colorspace_utils.ColorSpaceUtils.gray.getRgbHex(args, 0)];
-                fn = util.OPS.setStrokeRGBColor;
-                break;
+            {
+              const isFill = fn === util.OPS.setFillColorN;
+              const rgbOp = isFill ? util.OPS.setFillRGBColor : util.OPS.setStrokeRGBColor;
+              cs = isFill ? stateManager.state.patternFillColorSpace : stateManager.state.patternStrokeColorSpace;
+              if (cs?.name === "Pattern") {
+                if (!Array.isArray(args)) {
+                  continue;
+                }
+                next(self.handleColorN(operatorList, fn, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs, baseTransform));
+                return;
               }
-              args = [];
-              fn = util.OPS.setStrokeTransparent;
-              break;
-            }
-            if (cs.name === "Pattern") {
-              if (!Array.isArray(args)) {
+              if ((0,core_utils.isNumberArray)(args, null)) {
+                args = [(cs ?? colorspace_utils.ColorSpaceUtils.gray).getRgbHex(args, 0)];
+                fn = rgbOp;
+              } else if (!cs) {
+                args = [];
+                fn = isFill ? util.OPS.setFillTransparent : util.OPS.setStrokeTransparent;
+              } else {
                 continue;
               }
-              next(self.handleColorN(operatorList, util.OPS.setStrokeColorN, args, cs, patterns, resources, task, localColorSpaceCache, localTilingPatternCache, localShadingPatternCache, seenRefs));
-              return;
+              break;
             }
-            if (!(0,core_utils.isNumberArray)(args, null)) {
-              continue;
-            }
-            args = [cs.getRgbHex(args, 0)];
-            fn = util.OPS.setStrokeRGBColor;
-            break;
           case util.OPS.shadingFill:
             let shading;
             try {
@@ -16971,7 +16977,8 @@ class PartialEvaluator {
               shading,
               resources,
               localColorSpaceCache,
-              localShadingPatternCache
+              localShadingPatternCache,
+              transform: stateManager.state.ctm
             }).then(patternId => {
               if (patternId) {
                 operatorList.addOp(util.OPS.shadingFill, [patternId]);
@@ -39312,6 +39319,7 @@ class Linearization {
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   FunctionBasedShading: () => (/* binding */ FunctionBasedShading),
 /* harmony export */   Pattern: () => (/* binding */ Pattern),
 /* harmony export */   clearPatternCaches: () => (/* binding */ clearPatternCaches),
 /* harmony export */   getTilingPatternIR: () => (/* binding */ getTilingPatternIR)
@@ -39601,18 +39609,31 @@ class FunctionBasedShading extends BaseShading {
     super();
     this.bbox = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupNormalRect)(dict.getArray("BBox"), null);
     this.background = dict.has("Background") ? cs.getRgb(dict.get("Background"), 0) : null;
-    const [x0, x1, y0, y1] = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupRect)(dict.getArray("Domain"), [0, 1, 0, 1]);
-    const matrix = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupMatrix)(dict.getArray("Matrix"), _core_utils_js__WEBPACK_IMPORTED_MODULE_1__.IDENTITY_MATRIX);
+    this.domain = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupRect)(dict.getArray("Domain"), [0, 1, 0, 1]);
+    this.matrix = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.lookupMatrix)(dict.getArray("Matrix"), _core_utils_js__WEBPACK_IMPORTED_MODULE_1__.IDENTITY_MATRIX);
+    const [x0, x1, y0, y1] = this.domain;
     this.bounds = _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.BBOX_INIT.slice();
-    _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.axialAlignedBoundingBox([x0, y0, x1, y1], matrix, this.bounds);
-    const bboxW = this.bounds[2] - this.bounds[0];
-    const bboxH = this.bounds[3] - this.bounds[1];
-    const stepsX = (0,_shared_math_clamp_js__WEBPACK_IMPORTED_MODULE_4__.MathClamp)(Math.ceil(bboxW), 1, FunctionBasedShading.MAX_STEP_COUNT);
-    const stepsY = (0,_shared_math_clamp_js__WEBPACK_IMPORTED_MODULE_4__.MathClamp)(Math.ceil(bboxH), 1, FunctionBasedShading.MAX_STEP_COUNT);
+    _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.axialAlignedBoundingBox([x0, y0, x1, y1], this.matrix, this.bounds);
+    this.cs = cs;
+    this.fn = fn;
+  }
+  getSamplingGrid(transform) {
+    const [x0, x1, y0, y1] = this.domain;
+    const [a, b, c, d] = _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.transform(transform, this.matrix);
+    const steps = (span, scale) => (0,_shared_math_clamp_js__WEBPACK_IMPORTED_MODULE_4__.MathClamp)(Math.ceil(Math.abs(span) * scale), 1, FunctionBasedShading.MAX_STEP_COUNT);
+    return [steps(x1 - x0, Math.hypot(a, b)), steps(y1 - y0, Math.hypot(c, d))];
+  }
+  getIR([stepsX, stepsY]) {
+    const {
+      cs,
+      fn,
+      matrix
+    } = this;
+    const [x0, x1, y0, y1] = this.domain;
     const verticesPerRow = stepsX + 1;
     const totalVertices = (stepsY + 1) * verticesPerRow;
-    const coords = this.coords = new Float32Array(totalVertices * 2);
-    const colors = this.colors = new Uint8ClampedArray(totalVertices * 4);
+    const coords = new Float32Array(totalVertices * 2);
+    const colors = new Uint8ClampedArray(totalVertices * 4);
     const {
       numComps
     } = cs;
@@ -39624,7 +39645,6 @@ class FunctionBasedShading extends BaseShading {
     const halfStepX = rangeX / 2;
     const halfStepY = rangeY / 2;
     let coordOffset = 0;
-    let compOffset = 0;
     let batchCount = 0;
     let colorOffset = 0;
     for (let row = 0; row <= stepsY; row++) {
@@ -39633,40 +39653,33 @@ class FunctionBasedShading extends BaseShading {
       for (let col = 0; col <= stepsX; col++) {
         const xDomain = x0 + rangeX * col;
         xyBuf[0] = col === stepsX ? xDomain - halfStepX : xDomain;
-        fn(xyBuf, 0, comps, compOffset);
-        compOffset += numComps;
+        fn(xyBuf, 0, comps, batchCount * numComps);
         batchCount++;
         coords[coordOffset] = xDomain;
         coords[coordOffset + 1] = yDomain;
         _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.Util.applyTransform(coords, matrix, coordOffset);
         coordOffset += 2;
-        if (batchCount === batchSize) {
+        if (batchCount === batchSize || coordOffset === coords.length) {
           cs.getRgbItems(comps, batchCount, colors, colorOffset, 1);
           colorOffset += batchCount * 4;
-          compOffset = batchCount = 0;
+          batchCount = 0;
         }
       }
     }
-    if (batchCount > 0) {
-      cs.getRgbItems(comps, batchCount, colors, colorOffset, 1);
-    }
-    const ps = new Uint32Array(totalVertices);
+    const indices = new Uint32Array(totalVertices);
     for (let i = 0; i < totalVertices; i++) {
-      ps[i] = i;
+      indices[i] = i;
     }
-    this.figures = [{
-      type: _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.MeshFigureType.LATTICE,
-      coords: ps,
-      colors: new Uint32Array(ps),
-      verticesPerRow
-    }];
-  }
-  getIR() {
     const {
       posData,
       colData,
       vertexCount
-    } = buildMeshVertexData(this.coords, this.colors, this.figures);
+    } = buildMeshVertexData(coords, colors, [{
+      type: _shared_util_js__WEBPACK_IMPORTED_MODULE_0__.MeshFigureType.LATTICE,
+      coords: indices,
+      colors: indices,
+      verticesPerRow
+    }]);
     return ["Mesh", ShadingType.FUNCTION_BASED, posData, colData, vertexCount, this.bounds, this.bbox, this.background];
   }
 }
@@ -43894,6 +43907,8 @@ __webpack_require__.d(__webpack_exports__, {
 var util = __webpack_require__(4292);
 // EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
 var fonts = __webpack_require__(837);
+// EXTERNAL MODULE: ./src/core/bidi.js + 1 modules
+var bidi = __webpack_require__(3362);
 // EXTERNAL MODULE: ./src/core/data_builder.js
 var data_builder = __webpack_require__(9230);
 // EXTERNAL MODULE: ./src/core/opentype_file_builder.js
@@ -43903,7 +43918,14 @@ var opentype_file_builder = __webpack_require__(615);
 
 
 
+
 const UNITS_PER_EM = 2048;
+const KERNING_KEY_FACTOR = 0x110000;
+const MAX_KERNING_PAIRS = Math.floor((0xffff - 14) / 6);
+const GAP_STEP = 5;
+const MIN_KERNING_SHARE = 0.8;
+const MAX_KERNING_VALUES_PER_PAIR = 8;
+const MAX_SINGLE_KERNING = 200;
 const DEFAULT_ASCENT = 0.8;
 const DEFAULT_SPACE_ADVANCE = 250;
 const MAX_ADVANCE = 0xffff * 1000 / UNITS_PER_EM;
@@ -43915,21 +43937,48 @@ let postTable;
 function toFontUnits(advance) {
   return Math.round(advance * UNITS_PER_EM / 1000);
 }
-function roundFontAdvance(advance) {
-  return toFontUnits(advance) * 1000 / UNITS_PER_EM;
+function roundTextGap(gap) {
+  return Math.round(gap / GAP_STEP) * GAP_STEP;
 }
 function isZeroWidth(text) {
   return text.charCodeAt(0) >= 0xad && ZERO_WIDTH_REGEXP.test(text);
 }
-function getTextAdvance(text, advances) {
-  let width = 0;
+function getKerningKey(left, right) {
+  return left * KERNING_KEY_FACTOR + right;
+}
+function getAdvanceCodePoint(char) {
+  const codePoint = char.codePointAt(0);
+  return SARA_AM_DECOMPOSITIONS.get(codePoint)?.[1] ?? codePoint;
+}
+function getAdvanceCodePoints(text) {
+  const codePoints = [];
   for (const char of text) {
-    const codePoint = char.codePointAt(0);
-    if (!isZeroWidth(char)) {
-      width += roundFontAdvance(advances.get(SARA_AM_DECOMPOSITIONS.get(codePoint)?.[1] ?? codePoint));
-    } else if (!advances.has(codePoint)) {
-      return NaN;
+    if (!isZeroWidth(char) && char.isWellFormed()) {
+      codePoints.push(getAdvanceCodePoint(char));
     }
+  }
+  return codePoints;
+}
+function getTextAdvance(text, metrics) {
+  const {
+    advances,
+    kerning
+  } = metrics;
+  let width = 0,
+    prev = -1;
+  for (const char of text) {
+    if (isZeroWidth(char)) {
+      if (!advances.has(char.codePointAt(0))) {
+        return NaN;
+      }
+      continue;
+    }
+    const codePoint = getAdvanceCodePoint(char);
+    width += advances.get(codePoint);
+    if (prev >= 0) {
+      width += kerning.get(getKerningKey(prev, codePoint)) ?? 0;
+    }
+    prev = codePoint;
   }
   return width;
 }
@@ -43937,6 +43986,7 @@ function createStats() {
   return {
     advances: new Map(),
     ligatures: new Map(),
+    kerning: new Map(),
     spaceGaps: []
   };
 }
@@ -43972,9 +44022,9 @@ function getAscentRatio({
   }
   return isValid(bboxRatio) ? bboxRatio : DEFAULT_ASCENT;
 }
-function addCount(samples, key, advance) {
+function addCount(samples, key, advance, count = 1) {
   const counts = samples.getOrInsertComputed(key, util.makeMap);
-  counts.set(advance, (counts.get(advance) || 0) + 1);
+  return counts.set(advance, (counts.get(advance) || 0) + count);
 }
 function getMostFrequent(counts) {
   let best = NaN,
@@ -43986,6 +44036,40 @@ function getMostFrequent(counts) {
     }
   }
   return best;
+}
+function addKerningSample(samples, key, advance, count = 1) {
+  if (samples.get(key) === null || !Number.isFinite(advance)) {
+    return;
+  }
+  const counts = addCount(samples, key, roundTextGap(advance), count);
+  if (counts.size > MAX_KERNING_VALUES_PER_PAIR) {
+    samples.set(key, null);
+  }
+}
+function selectKerningPairs(samples, ligaturePairs) {
+  const candidates = [];
+  for (const [key, counts] of samples) {
+    if (!counts) {
+      continue;
+    }
+    const value = getMostFrequent(counts);
+    const count = counts.get(value);
+    if (value && Math.abs(value) <= 1000 && (count >= 2 || value < 0 && value >= -MAX_SINGLE_KERNING || ligaturePairs?.has(key)) && count >= MIN_KERNING_SHARE * Math.sumPrecise(counts.values())) {
+      candidates.push({
+        key,
+        value,
+        count
+      });
+    }
+  }
+  if (candidates.length > MAX_KERNING_PAIRS) {
+    candidates.sort((a, b) => b.count - a.count);
+    candidates.length = MAX_KERNING_PAIRS;
+  }
+  return new Map(candidates.map(({
+    key,
+    value
+  }) => [key, value]));
 }
 function getAdvances(stats) {
   const advances = new Map();
@@ -44029,6 +44113,36 @@ function getAdvances(stats) {
   }
   return advances;
 }
+function getKerning({
+  kerning,
+  ligatures
+}, advances) {
+  if (!ligatures.size) {
+    return selectKerningPairs(kerning);
+  }
+  const samples = new Map(kerning);
+  const ligaturePairs = new Set();
+  for (const [unicode, counts] of ligatures) {
+    const codePoints = getAdvanceCodePoints(unicode);
+    if (codePoints.some(bidi.isRtlCodePoint)) {
+      continue;
+    }
+    const width = codePoints.reduce((sum, codePoint) => sum + advances.get(codePoint), 0);
+    for (let i = 1; i < codePoints.length; i++) {
+      const key = getKerningKey(codePoints[i - 1], codePoints[i]);
+      const observed = kerning.get(key);
+      if (observed && samples.get(key) === observed) {
+        samples.set(key, new Map(observed));
+      }
+      ligaturePairs.add(key);
+      for (const [advance, frequency] of counts) {
+        const value = (advance - width) / (codePoints.length - 1);
+        addKerningSample(samples, key, value, frequency);
+      }
+    }
+  }
+  return selectKerningPairs(samples, ligaturePairs);
+}
 function createBoxGlyph(width, yMin, yMax) {
   const xMax = Math.min(width, 0x7fff);
   const s = Math.min(DEBUG_STROKE_WIDTH, Math.floor(xMax / 4));
@@ -44053,9 +44167,113 @@ function createBoxGlyph(width, yMin, yMax) {
   }
   return glyph;
 }
-function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 1) {
+function createKerningPositioning(pairs) {
+  const pairSets = Map.groupBy(pairs, ([left]) => left);
+  const count = pairSets.size;
+  const coverageOffset = 10 + 2 * count;
+  const pairSetsOffset = coverageOffset + 4 + 2 * count;
+  const pairPosLength = pairSetsOffset + 2 * count + 4 * pairs.length;
+  if (pairPosLength > 0xffff) {
+    return null;
+  }
+  const scriptList = 10;
+  const featureList = scriptList + 20;
+  const lookupList = featureList + 14;
+  const lookup = lookupList + 4;
+  const pairPos = lookup + 8;
+  const data = new Uint8Array(pairPos + pairPosLength);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, 0x00010000);
+  view.setUint16(4, scriptList);
+  view.setUint16(6, featureList);
+  view.setUint16(8, lookupList);
+  view.setUint16(scriptList, 1);
+  view.setUint32(scriptList + 2, 0x44464c54);
+  view.setUint16(scriptList + 6, 8);
+  view.setUint16(scriptList + 8, 4);
+  view.setUint16(scriptList + 14, 0xffff);
+  view.setUint16(scriptList + 16, 1);
+  view.setUint16(featureList, 1);
+  view.setUint32(featureList + 2, 0x6b65726e);
+  view.setUint16(featureList + 6, 8);
+  view.setUint16(featureList + 10, 1);
+  view.setUint16(lookupList, 1);
+  view.setUint16(lookupList + 2, 4);
+  view.setUint16(lookup, 2);
+  view.setUint16(lookup + 2, 0x0008);
+  view.setUint16(lookup + 4, 1);
+  view.setUint16(lookup + 6, 8);
+  view.setUint16(pairPos, 1);
+  view.setUint16(pairPos + 2, coverageOffset);
+  view.setUint16(pairPos + 4, 4);
+  view.setUint16(pairPos + 8, count);
+  const coverage = pairPos + coverageOffset;
+  view.setUint16(coverage, 1);
+  view.setUint16(coverage + 2, count);
+  let index = 0,
+    offset = pairPos + pairSetsOffset;
+  for (const [left, records] of pairSets) {
+    view.setUint16(coverage + 4 + 2 * index, left);
+    view.setUint16(pairPos + 10 + 2 * index++, offset - pairPos);
+    view.setUint16(offset, records.length);
+    offset += 2;
+    for (const [, right, units] of records) {
+      view.setUint16(offset, right);
+      view.setInt16(offset + 2, units);
+      offset += 4;
+    }
+  }
+  return data;
+}
+function addKerningTable(builder, codePointPairs, charCodeToGlyphId) {
+  const useGpos = !charCodeToGlyphId.keys().some(bidi.isRtlCodePoint) || codePointPairs.every(([left, right]) => (0,bidi.isStrongLtrCodePoint)(left) && (0,bidi.isStrongLtrCodePoint)(right));
+  const pairs = codePointPairs.map(([left, right, units]) => [charCodeToGlyphId.get(left), charCodeToGlyphId.get(right), units]);
+  pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (useGpos) {
+    const gpos = createKerningPositioning(pairs);
+    if (gpos) {
+      builder.addTable("GPOS", gpos);
+      return;
+    }
+  }
+  const count = pairs.length;
+  const data = new Uint8Array(18 + 6 * count);
+  const kern = new DataView(data.buffer);
+  kern.setUint16(2, 1);
+  kern.setUint16(6, 14 + 6 * count);
+  kern.setUint16(8, 1);
+  kern.setUint16(10, count);
+  const {
+    range,
+    entry,
+    rangeShift
+  } = opentype_file_builder.OpenTypeFileBuilder.getSearchParams(count, 6);
+  kern.setUint16(12, range);
+  kern.setUint16(14, entry);
+  kern.setUint16(16, rangeShift);
+  let offset = 18;
+  for (const [left, right, units] of pairs) {
+    kern.setUint16(offset, left);
+    kern.setUint16(offset + 2, right);
+    kern.setInt16(offset + 4, units);
+    offset += 6;
+  }
+  builder.addTable("kern", data);
+}
+function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 1, kerning) {
+  const kerned = new Set();
+  const pairs = [];
+  for (const [key, advance] of kerning || []) {
+    const left = Math.floor(key / KERNING_KEY_FACTOR);
+    const right = key % KERNING_KEY_FACTOR;
+    const units = toFontUnits(advance / advanceScale);
+    if (units && advances.has(left) && advances.has(right)) {
+      kerned.add(left).add(right);
+      pairs.push([left, right, units]);
+    }
+  }
   const hmtxAdvances = [0];
-  const glyphIds = new Map();
+  const glyphIdByWidth = new Map();
   const charCodeToGlyphId = new Map();
   let advanceSum = 0,
     advanceMax = 0,
@@ -44063,14 +44281,17 @@ function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 
     lastChar = 0;
   for (const [codePoint, advance] of advances) {
     const scaledAdvance = advance / advanceScale;
-    const units = Math.round(scaledAdvance * UNITS_PER_EM / 1000);
+    const units = toFontUnits(scaledAdvance);
     if (!(scaledAdvance >= 0 && scaledAdvance <= MAX_ADVANCE) || units === 0 && scaledAdvance > 0) {
       return null;
     }
-    let glyphId = glyphIds.get(units);
+    const hasKerning = kerned.has(codePoint);
+    let glyphId = hasKerning ? undefined : glyphIdByWidth.get(units);
     if (glyphId === undefined) {
       glyphId = hmtxAdvances.push(units) - 1;
-      glyphIds.set(units, glyphId);
+      if (!hasKerning) {
+        glyphIdByWidth.set(units, glyphId);
+      }
       advanceSum += units;
       advanceMax = Math.max(advanceMax, units);
     }
@@ -44080,6 +44301,9 @@ function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 
     lastChar = Math.max(lastChar, char);
   }
   const numGlyphs = hmtxAdvances.length;
+  if (numGlyphs > 0xffff) {
+    return null;
+  }
   const avgCharWidth = Math.round(advanceSum / (numGlyphs - 1));
   const ascender = Math.round(ascent * UNITS_PER_EM);
   const descender = ascender - UNITS_PER_EM;
@@ -44160,12 +44384,16 @@ function buildTextLayerFont(advances, ascent, drawBoxes = false, advanceScale = 
   builder.addTable("post", postTable ??= (0,fonts.createPostTable)({
     italicAngle: 0
   }));
+  if (pairs.length) {
+    addKerningTable(builder, pairs, charCodeToGlyphId);
+  }
   return builder.toArray();
 }
 class TextLayerFonts {
   #drawBoxes;
   #heightScaled = new WeakSet();
   #idFactory;
+  #advanceCodePoints = new Map();
   #stats = new Map();
   constructor(idFactory, drawBoxes = false) {
     this.#idFactory = idFactory;
@@ -44212,6 +44440,17 @@ class TextLayerFonts {
       this.#getStats(font).spaceGaps.push(gap);
     }
   }
+  addKerning(font, leftText, rightText, advance) {
+    if (font.vertical) {
+      return;
+    }
+    const codePoints = this.#advanceCodePoints;
+    const left = codePoints.getOrInsertComputed(leftText, getAdvanceCodePoints).at(-1);
+    const right = codePoints.getOrInsertComputed(rightText, getAdvanceCodePoints)[0];
+    if (left !== undefined && right !== undefined) {
+      addKerningSample(this.#getStats(font).kerning, getKerningKey(left, right), advance);
+    }
+  }
   addHeightScaledFont(font) {
     this.#heightScaled.add(font);
   }
@@ -44223,7 +44462,7 @@ class TextLayerFonts {
     const advances = getAdvances(stats);
     let advanceScale = 1;
     for (const advance of advances.values()) {
-      if (!Number.isFinite(advance)) {
+      if (!Number.isFinite(advance) || advance < 0) {
         return null;
       }
       while (advance > MAX_ADVANCE * advanceScale) {
@@ -44231,17 +44470,21 @@ class TextLayerFonts {
       }
     }
     advances.getOrInsert(0x20, Math.max(DEFAULT_SPACE_ADVANCE, advanceScale * 1000 / UNITS_PER_EM));
-    if (advanceScale !== 1) {
-      for (const [key, value] of advances) {
-        const advance = roundFontAdvance(value / advanceScale) * advanceScale;
-        if (advance === 0 && value > 0) {
-          return null;
-        }
-        advances.set(key, advance);
+    const kerning = font.vertical ? new Map() : getKerning(stats, advances);
+    const quantize = value => toFontUnits(value / advanceScale) * 1000 * advanceScale / UNITS_PER_EM;
+    for (const [key, value] of advances) {
+      const advance = quantize(value);
+      if (advance === 0 && value > 0) {
+        return null;
       }
+      advances.set(key, advance);
+    }
+    for (const [key, value] of kerning) {
+      kerning.set(key, quantize(value));
     }
     return {
       advances,
+      kerning,
       advanceScale
     };
   }
@@ -44252,9 +44495,10 @@ class TextLayerFonts {
     const ascent = font.vertical ? 0.5 : getAscentRatio(font, this.#heightScaled.has(font));
     const {
       advances,
+      kerning,
       advanceScale
     } = metrics;
-    const data = buildTextLayerFont(advances, ascent, this.#drawBoxes, advanceScale);
+    const data = buildTextLayerFont(advances, ascent, this.#drawBoxes, advanceScale, kerning);
     if (!data) {
       return null;
     }
@@ -44267,15 +44511,12 @@ class TextLayerFonts {
   }
 }
 
-// EXTERNAL MODULE: ./src/core/bidi.js + 1 modules
-var bidi = __webpack_require__(3362);
 ;// ./src/core/text_extraction.js
 
 
 
 const SIMPLE_TEXT = /^[ 0-9\u30fc\uff10-\uff19\uff70\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{Mn}\p{P}\p{Sc}\p{Sm}\p{Sk}]+$/u;
 const SIMPLE_RTL_TEXT = /^[ \ufb50-\ufdff\ufe70-\ufefc\p{sc=Hebr}\p{Mn}\p{P}]+$/u;
-const GAP_STEP = 5;
 const MIN_SPACE_GAP = 30;
 const MAX_GLYPH_OVERLAP = 200;
 const MAX_INLINE_SPACE = 600;
@@ -44315,20 +44556,21 @@ function getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance) {
 function hasSameAxes(left, right) {
   return left[0] === right[0] && left[1] === right[1] && left[2] === right[2] && left[3] === right[3];
 }
+function hasReflectedBaseline({
+  transform,
+  vertical
+}) {
+  const d = transform[3];
+  return !vertical && d > 0 && transform[0] * d - transform[1] * transform[2] < 0;
+}
 function unmirrorTransform(transform, width) {
   const a = transform[0];
   const b = transform[1];
-  const c = transform[2];
-  const d = transform[3];
-  if (a * d - b * c >= 0 || d <= 0) {
-    return false;
-  }
   const scale = width / Math.hypot(a, b);
   transform[0] = -a;
   transform[1] = -b;
   transform[4] += a * scale;
   transform[5] += b * scale;
-  return true;
 }
 function getLineShift(from, fromRise, to, toRise, pa, pb, baselineLength) {
   const dx = to[4] - from[4] - (toRise[0] - fromRise[0]),
@@ -44489,7 +44731,7 @@ function inferTracking(glyphs, start, end, threshold) {
       continue;
     }
     const gap = getGap(left, right) - left.charSpacing;
-    const value = Math.round(gap / GAP_STEP) * GAP_STEP;
+    const value = roundTextGap(gap);
     const bin = bins.get(value);
     if (bin) {
       bin.count++;
@@ -44526,7 +44768,7 @@ function inferTracking(glyphs, start, end, threshold) {
 function inferSpaces({
   glyphs,
   spaceWidth
-}, fonts, font) {
+}, fonts, font, unmirrored) {
   for (let start = 0, end; start < glyphs.length; start = end) {
     end = start + 1;
     while (end < glyphs.length && !glyphs[end].trackingStart) {
@@ -44541,8 +44783,13 @@ function inferSpaces({
       const adjustedGap = gap - left.charSpacing - pairTracking;
       const threshold = getSpaceThreshold(spaceWidth, left.advance, right.advance);
       right.space = right.space ? gap > MIN_SPACE_GAP : adjustedGap > (pairTracking > 0 ? 0.8 : 1) * threshold;
-      if (right.space && adjustedGap > 0) {
-        fonts?.addSpaceGap(font, adjustedGap);
+      if (!fonts) {
+        continue;
+      }
+      if (!right.space) {
+        fonts.addKerning(font, (unmirrored ? right : left).unicode, (unmirrored ? left : right).unicode, adjustedGap);
+      } else if (adjustedGap > 0) {
+        fonts.addSpaceGap(font, adjustedGap);
       }
     }
   }
@@ -44581,14 +44828,12 @@ function hasSimpleGlyphOrder({
 }, parts, visualText) {
   return dir === "rtl" ? SIMPLE_RTL_TEXT.test(str) && str === parts.toReversed().join("") : SIMPLE_TEXT.test(str) && str === visualText;
 }
-function widthFittedItem(item, {
-  advances
-}, visualText) {
+function widthFittedItem(item, metrics, visualText) {
   const {
     str
   } = item;
   if (str.length > 1 && /\S/.test(str) && (item.dir !== "rtl" || !/\p{Bidi_Mirrored}/u.test(visualText)) && !/\p{Variation_Selector}/u.test(visualText) && visualText === visualText.normalize("NFC")) {
-    const width = getTextAdvance(visualText, advances);
+    const width = getTextAdvance(visualText, metrics);
     if (width > 0) {
       item.textLayerAdvance = width / 1000;
     }
@@ -44601,13 +44846,12 @@ function makeSpan(run, first, last, dir, metrics) {
   const str = dir === "rtl" ? parts.reverse().join("") : visualText;
   return widthFittedItem(makeTextItem(run, first, last, str, dir), metrics, visualText);
 }
-function getBidiRun(run, onMirror) {
+function getBidiRun(run, unmirrored, onMirror) {
   const {
     glyphs,
     vertical
   } = run;
   const fullItem = makeTextItem(run, 0, glyphs.length - 1, "");
-  const unmirrored = !vertical && unmirrorTransform(fullItem.transform, fullItem.width);
   const parts = [];
   for (const glyph of glyphs) {
     if (glyph.space) {
@@ -44616,6 +44860,7 @@ function getBidiRun(run, onMirror) {
     parts.push(glyph);
   }
   if (unmirrored) {
+    unmirrorTransform(fullItem.transform, fullItem.width);
     parts.reverse();
   }
   Object.assign(fullItem, (0,bidi.bidi)(parts, -1, vertical, onMirror));
@@ -44738,12 +44983,13 @@ class TextExtraction {
         continue;
       }
       const font = this.#fonts.get(run.fontName);
-      inferSpaces(run, fonts, font);
+      const unmirrored = hasReflectedBaseline(run);
+      inferSpaces(run, fonts, font, unmirrored);
       if (intersector) {
         intersectRun(intersector, run);
         continue;
       }
-      items[i] = getBidiRun(run, fonts && ((glyph, unicode) => fonts.addGlyph(font, unicode, glyph.advance)));
+      items[i] = getBidiRun(run, unmirrored, fonts && ((glyph, unicode) => fonts.addGlyph(font, unicode, glyph.advance)));
     }
     if (intersector) {
       return;
@@ -47545,7 +47791,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "7.0.261";
+    const workerVersion = "7.0.274";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }

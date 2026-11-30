@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.261
- * pdfjsBuild = 9548d30dd
+ * pdfjsVersion = 7.0.274
+ * pdfjsBuild = 9e2f31c84
  */
 
 ;// ./web/ui_utils.js
@@ -906,7 +906,7 @@ const {
 } = globalThis.pdfjsLib;
 
 ;// ./web/internal_evt.js
-const INTERNAL_EVT = "a3617efd-1c8e-46a7-9225-15ffd26c30b0";
+const INTERNAL_EVT = "3cc18bd3-0aea-4d2a-ab03-51b8db3b8057";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -9021,7 +9021,7 @@ class PDFViewer {
   #savedPageViews = null;
   #deletedPageNumbers = null;
   constructor(options) {
-    const viewerVersion = "7.0.261";
+    const viewerVersion = "7.0.274";
     if (version !== viewerVersion) {
       throw new Error(`The API version "${version}" does not match the Viewer version "${viewerVersion}".`);
     }
