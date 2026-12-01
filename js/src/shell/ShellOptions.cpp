@@ -252,9 +252,6 @@ bool shell::InitOptionParser() {
           '\0', "ion-range-analysis", "on/off",
           "Range analysis (default: on, off to disable)") ||
       !gOptions.addStringOption(
-          '\0', "ion-instruction-reordering", "on/off",
-          "Instruction reordering (default: off, on to enable)") ||
-      !gOptions.addStringOption(
           '\0', "ion-optimize-shapeguards", "on/off",
           "Eliminate redundant shape guards (default: on, off to disable)") ||
       !gOptions.addStringOption(
@@ -1461,7 +1458,7 @@ static bool SetGlobalJITOptions() {
   if (const char* str = gOptions.getStringOption("spectre-mitigations")) {
     if (strcmp(str, "on") == 0) {
 #if defined(JS_CODEGEN_RISCV64) || defined(JS_CODEGEN_LOONG64) || \
-    defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_WASM32)
+    defined(JS_CODEGEN_MIPS64)
       // MacroAssembler::spectreZeroRegister and MacroAssembler::spectreMovePtr
       // are not implemented for these targets.
       fprintf(
@@ -1591,17 +1588,6 @@ static bool SetGlobalJITOptions() {
       jit::JitOptions.disableRedundantGCBarriers = true;
     } else {
       return OptionFailure("ion-optimize-gcbarriers", str);
-    }
-  }
-
-  if (const char* str =
-          gOptions.getStringOption("ion-instruction-reordering")) {
-    if (strcmp(str, "on") == 0) {
-      jit::JitOptions.disableInstructionReordering = false;
-    } else if (strcmp(str, "off") == 0) {
-      jit::JitOptions.disableInstructionReordering = true;
-    } else {
-      return OptionFailure("ion-instruction-reordering", str);
     }
   }
 

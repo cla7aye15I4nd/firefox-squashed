@@ -5833,9 +5833,6 @@
       "resource://gre/modules/ContentDispatchChooser.sys.mjs": [
         "../../../toolkit/mozapps/handling/ContentDispatchChooser.sys.mjs"
       ],
-      "resource://gre/modules/CrashMonitor.sys.mjs": [
-        "../../../toolkit/components/crashmonitor/CrashMonitor.sys.mjs"
-      ],
       "resource://gre/modules/CrashService.sys.mjs": [
         "../../../toolkit/components/crashes/CrashService.sys.mjs"
       ],
@@ -6430,9 +6427,6 @@
       "resource://gre/modules/RustSharedRemoteSettingsService.sys.mjs": [
         "../../../toolkit/modules/RustSharedRemoteSettingsService.sys.mjs"
       ],
-      "resource://gre/modules/SafeBrowsing.sys.mjs": [
-        "../../../toolkit/components/url-classifier/SafeBrowsing.sys.mjs"
-      ],
       "resource://gre/modules/SandboxUtils.sys.mjs": [
         "../../../security/sandbox/common/SandboxUtils.sys.mjs"
       ],
@@ -6553,14 +6547,8 @@
       "resource://gre/modules/UpdateTelemetry.sys.mjs": [
         "../../../toolkit/mozapps/update/UpdateTelemetry.sys.mjs"
       ],
-      "resource://gre/modules/UpdateTimerManager.sys.mjs": [
-        "../../../toolkit/components/timermanager/UpdateTimerManager.sys.mjs"
-      ],
       "resource://gre/modules/UpdateUtils.sys.mjs": [
         "../../../toolkit/modules/UpdateUtils.sys.mjs"
-      ],
-      "resource://gre/modules/UrlClassifierRemoteSettingsService.sys.mjs": [
-        "../../../toolkit/components/url-classifier/UrlClassifierRemoteSettingsService.sys.mjs"
       ],
       "resource://gre/modules/UrlUtils.sys.mjs": [
         "../../../toolkit/modules/UrlUtils.sys.mjs"
@@ -7578,6 +7566,9 @@
       ],
       "resource://testing-common/MockFilePicker.sys.mjs": [
         "../../../testing/specialpowers/content/MockFilePicker.sys.mjs"
+      ],
+      "resource://testing-common/MockOpenAIServer.sys.mjs": [
+        "../../../browser/components/aiwindow/ui/test/MockOpenAIServer.sys.mjs"
       ],
       "resource://testing-common/MockPromptCollection.sys.mjs": [
         "../../../testing/specialpowers/content/MockPromptCollection.sys.mjs"

@@ -566,17 +566,17 @@ nsresult nsBaseClipboard::SetDataImpl(
   if (aCheckContentAnalysis &&
       NeedsCopyContentAnalysis(aTransferable, aWhichClipboard,
                                aWindowContext)) {
-    CancelPendingCopy(aWhichClipboard, NS_ERROR_ABORT);
-    auto pendingCopy = mozilla::MakeRefPtr<PendingCopy>(
+    MOZ_ASSERT(aWhichClipboard == kGlobalClipboard,
+               "Only copies to the global clipboard should be analyzed");
+    MOZ_ASSERT(!mPendingCopy, "Any pending copy should have been cancelled");
+
+    mPendingCopy = mozilla::MakeRefPtr<PendingCopy>(
         aTransferable, aOwner, aWindowContext, std::move(aCompletion));
-    // We only analyze copies to the global clipboard
-    MOZ_ASSERT(aWhichClipboard == kGlobalClipboard);
-    mPendingCopy = pendingCopy;
 
     auto callback =
         mozilla::MakeRefPtr<mozilla::contentanalysis::ContentAnalysisCallback>(
             [self = RefPtr{this}, aWhichClipboard,
-             pendingCopy](nsIContentAnalysisResult* aResult) {
+             pendingCopy = mPendingCopy](nsIContentAnalysisResult* aResult) {
               self->OnCopyContentAnalysisResult(
                   aWhichClipboard, pendingCopy,
                   aResult->GetShouldAllowContent());
@@ -876,11 +876,14 @@ NS_IMETHODIMP nsBaseClipboard::GetDataSnapshot(
   }
 
   // We want to disable security check for automated tests that have the pref
-  // set to true, or extension that have clipboard read permission.
+  // set to true, extension that have clipboard read permission, or sites that
+  // have been granted the clipboard-read permission.
   if (mozilla::StaticPrefs::
           dom_events_testing_asyncClipboard_DoNotUseDirectly() ||
       nsContentUtils::PrincipalHasPermission(*aRequestingPrincipal,
-                                             nsGkAtoms::clipboardRead)) {
+                                             nsGkAtoms::clipboardRead) ||
+      nsContentUtils::IsExactSitePermAllow(aRequestingPrincipal,
+                                           "clipboard-read"_ns)) {
     GetDataSnapshotInternal(aFlavorList, aWhichClipboard,
                             aRequestingWindowContext, aRequestingPrincipal,
                             aCallback);
@@ -905,6 +908,14 @@ NS_IMETHODIMP nsBaseClipboard::GetDataSnapshot(
     GetDataSnapshotInternal(aFlavorList, aWhichClipboard,
                             aRequestingWindowContext, aRequestingPrincipal,
                             aCallback);
+    return NS_OK;
+  }
+
+  if (nsContentUtils::IsExactSitePermDeny(aRequestingPrincipal,
+                                          "clipboard-read"_ns)) {
+    MOZ_CLIPBOARD_LOG("%s: reject due to clipboard-read permission",
+                      __FUNCTION__);
+    aCallback->OnError(NS_ERROR_DOM_NOT_ALLOWED_ERR);
     return NS_OK;
   }
 

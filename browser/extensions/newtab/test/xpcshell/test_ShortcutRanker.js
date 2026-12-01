@@ -999,6 +999,47 @@ add_task(
   }
 );
 
+add_task(
+  async function test_weightedSampleTopSites_visit_rates_and_ctr2_by_guid() {
+    const { normUpdate, weightedSampleTopSites } = ChromeUtils.importESModule(
+      "resource://newtab/lib/SmartShortcutsRanker/RankShortcutsWorkerClass.mjs"
+    );
+    const guid = ["b", "a"];
+    const features = ["follow_on_rate", "redirect_dead_end_rate", "ctr2"];
+    const norms = {
+      follow_on_rate: { beta: 0.1, mean: 0.3, var: 0.2 },
+      redirect_dead_end_rate: { beta: 0.1, mean: 0.4, var: 0.3 },
+      ctr2: { beta: 0.1, mean: 0.1, var: 0.02 },
+    };
+    const { score_map, norms: updatedNorms } = await weightedSampleTopSites({
+      guid,
+      features,
+      norms,
+      follow_on_rate_scores: { a: 0.75, b: 0 },
+      redirect_dead_end_rate_scores: { a: 0, b: 0.5 },
+      ctr2_scores: { a: 0.2, b: 0.05 },
+      weights: {},
+    });
+    const vectors = {
+      follow_on_rate: [0, 0.75],
+      redirect_dead_end_rate: [0.5, 0],
+      ctr2: [0.05, 0.2],
+    };
+    for (const feature of features) {
+      const [expectedScores, expectedNorm] = normUpdate(
+        vectors[feature],
+        norms[feature]
+      );
+      Assert.deepEqual(
+        guid.map(g => score_map[g][feature]),
+        expectedScores,
+        `${feature} uses candidate order for normalization and scoring`
+      );
+      Assert.deepEqual(updatedNorms[feature], expectedNorm);
+    }
+  }
+);
+
 add_task(function test_updateWeights_leaves_non_training_features() {
   const Worker = ChromeUtils.importESModule(
     "resource://newtab/lib/SmartShortcutsRanker/RankShortcutsWorkerClass.mjs"
@@ -1220,6 +1261,64 @@ add_task(
     sandbox.restore();
   }
 );
+
+add_task(async function test_buildFrecencyFeatures_freq2_and_visit_props() {
+  const Ranker = ChromeUtils.importESModule(
+    "resource://newtab/lib/SmartShortcutsRanker/RankShortcutsWorkerClass.mjs"
+  );
+  const near = (actual, expected, msg) =>
+    Assert.less(Math.abs(actual - expected), 1e-9, msg);
+  const visit = (visit_type, resolved_type) => ({
+    visit_date_us: Date.now() * 1000,
+    visit_type,
+    resolved_type,
+  });
+
+  // A: 2 typed. B: 6 links and 2 redirects from typed. C: no visits.
+  // Pooled shares: typed 4/10, link 6/10, bookmark and other 0.
+  const visitsByGuid = {
+    A: [visit(2, 2), visit(2, 2)],
+    B: [...Array(6).fill(visit(1, 1)), visit(6, 2), visit(5, 2)],
+    C: [],
+  };
+  const visitCounts = { A: 2, B: 8, C: 0 };
+
+  let out = await Ranker.buildFrecencyFeatures(visitsByGuid, visitCounts);
+  near(out.freq.B, Math.log(9) * 600, "freq scores redirects as 0");
+  near(out.freq2.B, Math.log(9) * 1000, "freq2 scores redirects as typed");
+  near(out.freq2.A, out.freq.A, "freq2 matches freq without redirects");
+
+  near(out.ptyped.A, 6 / 12, "few typed visits are shrunk toward the prior");
+  near(out.plink.A, 6 / 12, "unseen link share is lifted by the prior");
+  near(out.ptyped.B, 6 / 18, "B typed share");
+  near(out.plink.B, 12 / 18, "B link share");
+  near(out.pbmark.B, 0, "no bookmarks anywhere");
+  near(out.pother.B, 0, "every redirect resolved");
+  near(out.ptyped.C, 0.4, "no visits gives the prior");
+  near(out.plink.C, 0.6, "no visits gives the prior");
+
+  out = await Ranker.buildFrecencyFeatures(visitsByGuid, visitCounts, {
+    propPriorStrength: 0,
+  });
+  near(out.ptyped.A, 1, "no prior gives the raw share");
+  near(out.ptyped.B, 0.25, "no prior gives the raw share");
+  near(out.ptyped.C, 0.4, "no visits and no prior still gives the prior");
+
+  out = await Ranker.buildFrecencyFeatures(
+    {
+      D: [visit(9, 9), visit(6, 6), visit(3)],
+    },
+    { D: 3 },
+    { propPriorStrength: 0 }
+  );
+  near(out.pbmark.D, 1 / 3, "missing resolved_type falls back to visit_type");
+  near(out.pother.D, 2 / 3, "reloads and unresolved redirects are other");
+
+  out = await Ranker.buildFrecencyFeatures({ E: [] }, { E: 0 });
+  for (const k of ["ptyped", "plink", "pbmark", "pother"]) {
+    Assert.equal(out[k].E, 0, `${k} is 0 with no visits at all`);
+  }
+});
 
 add_task(
   async function test_weightedSampleTopSites_new_features_scores_and_norms() {
@@ -2078,6 +2177,11 @@ function prefsFor(features, extra = {}) {
     refre_weight: 0,
     open_weight: 0,
     unid_weight: 0,
+    freq2_weight: 0,
+    ptyped_weight: 0,
+    plink_weight: 0,
+    pbmark_weight: 0,
+    pother_weight: 0,
     ctr_weight: 0,
     bias_weight: 100,
   };
@@ -2093,6 +2197,11 @@ function prefsFor(features, extra = {}) {
       refre: "refre_weight",
       open: "open_weight",
       unid: "unid_weight",
+      freq2: "freq2_weight",
+      ptyped: "ptyped_weight",
+      plink: "plink_weight",
+      pbmark: "pbmark_weight",
+      pother: "pother_weight",
       ctr: "ctr_weight",
       bias: "bias_weight",
     }[f];
@@ -2142,15 +2251,15 @@ function stubDB(sinon, NewTabUtils, nowFixed) {
         ];
       }
 
-      // Last 10 visits (guid, visit_date_us, visit_type)
+      // Last 10 visits (guid, visit_date_us, visit_type, resolved_type)
       if (s.includes("LIMIT 10") && s.includes("ORDER BY vv.visit_date DESC")) {
         const us = ms => Math.round(ms * 1000);
         const day = 864e5;
         return [
-          ["g1", us(nowFixed), 2], // typed now
-          ["g1", us(nowFixed - day), 1], // link
-          ["g2", us(nowFixed - 2 * day), 1],
-          ["g3", us(nowFixed - 10 * day), 1],
+          ["g1", us(nowFixed), 2, 2], // typed now
+          ["g1", us(nowFixed - day), 1, 1], // link
+          ["g2", us(nowFixed - 2 * day), 6, 2], // redirect from typed
+          ["g3", us(nowFixed - 10 * day), 1, 1],
         ];
       }
 
@@ -2278,6 +2387,11 @@ add_task(async function test_rankTopSites_feature_matrix() {
     "freq",
     "refre",
     "unid",
+    "freq2",
+    "ptyped",
+    "plink",
+    "pbmark",
+    "pother",
     "ctr",
     "bias",
   ];
@@ -2292,6 +2406,7 @@ add_task(async function test_rankTopSites_feature_matrix() {
   const triples = [
     ["frec", "thom", "bias"],
     ["rece", "freq", "refre"],
+    ["freq2", "ptyped", "plink"],
   ];
 
   const cases = [...singles, ...pairs, ...triples];
@@ -2923,6 +3038,132 @@ add_task(async function test_rankTopSites_split_feature_lists() {
   );
 });
 
+add_task(async function test_rankTopSites_ctr2_and_visit_rate_feature_lists() {
+  const { NewTabUtils } = ChromeUtils.importESModule(
+    "resource://gre/modules/NewTabUtils.sys.mjs"
+  );
+  await withLocalRanking(
+    { interactions: { b: { clicks: 1, impressions: 1 } } },
+    async ({ provider, rank, workerInputs }) => {
+      const query = NewTabUtils.activityStreamProvider.executePlacesQuery;
+      const visitsQuery = query
+        .withArgs(sinon.match("eligible_visits"))
+        .resolves([["b", 0.75, 0.25]]);
+      const ctr2Query = query
+        .withArgs(sinon.match("exp(-:decay"))
+        .resolves([["b", 2, 10]]);
+      const base = {
+        telem: true,
+        training_features: ["rece"],
+        ranking_features: ["rece"],
+        reporting_features: ["rece", "training", "ranking"],
+      };
+      const { snapshot: baseline } = await rank(base);
+      Assert.ok(
+        visitsQuery.notCalled,
+        "Unselected visit rates are not fetched"
+      );
+      Assert.ok(ctr2Query.notCalled, "Unselected CTR2 is not fetched");
+      await rank({
+        ...base,
+        reporting_features: [
+          ...base.reporting_features,
+          "follow_on_rate",
+          "redirect_dead_end_rate",
+        ],
+      });
+      Assert.ok(visitsQuery.calledOnce, "Both rates share one Places query");
+
+      for (const feature of [
+        "follow_on_rate",
+        "redirect_dead_end_rate",
+        "ctr2",
+      ]) {
+        const featureQuery = feature === "ctr2" ? ctr2Query : visitsQuery;
+        for (const role of ["training", "ranking", "reporting"]) {
+          const featureList = `${role}_features`;
+          const context = `${feature} in ${featureList}`;
+          const config = {
+            ...base,
+            [featureList]: [...base[featureList], feature],
+            [`${feature}_weight`]: 200,
+          };
+          const previousQueries = featureQuery.callCount;
+          const { sites, snapshot } = await rank(config);
+          Assert.equal(
+            featureQuery.callCount,
+            previousQueries + 1,
+            `${context} fetches the feature once`
+          );
+          Assert.deepEqual(
+            workerInputs.weightedSampleTopSites.features,
+            ["rece", feature],
+            context
+          );
+          Assert.deepEqual(
+            workerInputs.updateWeights.features,
+            config.training_features,
+            context
+          );
+          Assert.equal(
+            snapshot.weights[feature],
+            role === "reporting" ? undefined : 2,
+            context
+          );
+          Assert.greater(
+            snapshot.score_map.b[feature],
+            snapshot.score_map.a[feature],
+            context
+          );
+          for (const { guid, scores } of sites) {
+            const score = snapshot.score_map[guid];
+            Assert.ok(Number.isFinite(score[feature]), context);
+            Assert.equal(
+              Object.hasOwn(scores, feature),
+              role === "reporting",
+              context
+            );
+            if (role === "reporting") {
+              Assert.ok(Number.isFinite(scores[feature]), context);
+            }
+            for (const scoreType of ["training", "ranking"]) {
+              Assert.equal(
+                score[scoreType],
+                baseline.score_map[guid][scoreType] +
+                  (role === scoreType ? 2 * score[feature] : 0),
+                `${context} produces the expected ${scoreType} score`
+              );
+            }
+          }
+          if (role !== "reporting") {
+            const { snapshot: withoutTelemetry } = await rank({
+              ...config,
+              telem: false,
+            });
+            Assert.equal(
+              featureQuery.callCount,
+              previousQueries + 2,
+              `${context} still fetches the feature with telemetry disabled`
+            );
+            Assert.deepEqual(
+              withoutTelemetry.score_map,
+              snapshot.score_map,
+              `${context} produces the same scores with telemetry disabled`
+            );
+          }
+          if (role === "training") {
+            provider._acceptedCache = snapshot;
+            const { snapshot: trained } = await rank(config);
+            provider._acceptedCache = null;
+            Assert.ok(Number.isFinite(trained.weights[feature]), context);
+            Assert.notEqual(trained.weights[feature], 2, `${context} learns`);
+          }
+        }
+      }
+    }
+  );
+});
+
 add_task(async function test_rankTopSites_reporting_score_keys() {
   const config = {
     telem: true,
@@ -3326,7 +3567,11 @@ add_task(async function test_fetchLast10VisitsByGuid_database() {
   );
 
   const expected = list =>
-    list.map(v => ({ visit_date_us: v.visitDate, visit_type: v.transition }));
+    list.map(v => ({
+      visit_date_us: v.visitDate,
+      visit_type: v.transition,
+      resolved_type: v.transition,
+    }));
   Assert.deepEqual(
     out[many.guid],
     expected(manyVisits.slice(0, 10)),
@@ -3340,6 +3585,262 @@ add_task(async function test_fetchLast10VisitsByGuid_database() {
   Assert.deepEqual(out.missingGuid0, [], "No visits for an unknown page");
 
   await PlacesUtils.history.clear();
+});
+
+add_task(async function test_fetchLast10VisitsByGuid_resolves_redirects() {
+  const Ranker = ChromeUtils.importESModule(
+    "resource://newtab/lib/SmartShortcutsRanker/RankShortcuts.mjs"
+  );
+  const { TRANSITION_TYPED, TRANSITION_LINK, TRANSITION_REDIRECT_TEMPORARY } =
+    PlacesUtils.history;
+  await PlacesUtils.history.clear();
+
+  const src = "https://src.example.com/";
+  const dst = "https://dst.example.com/";
+  const hop = "https://hop.example.com/";
+  const link = "https://link.example.com/";
+  await PlacesTestUtils.addVisits([
+    { url: src, transition: TRANSITION_TYPED },
+    { url: link, transition: TRANSITION_LINK },
+  ]);
+  await PlacesTestUtils.addVisits({
+    url: dst,
+    transition: TRANSITION_REDIRECT_TEMPORARY,
+    referrer: src,
+  });
+  await PlacesTestUtils.addVisits({
+    url: hop,
+    transition: TRANSITION_REDIRECT_TEMPORARY,
+    referrer: dst,
+  });
+
+  const guids = {};
+  for (const url of [dst, hop, link]) {
+    guids[url] = (await PlacesUtils.history.fetch(url)).guid;
+  }
+  const out = await Ranker.fetchLast10VisitsByGuid(
+    Object.values(guids).map(guid => ({ guid })),
+    "moz_historyvisits",
+    "moz_places"
+  );
+  const only = url => {
+    Assert.equal(out[guids[url]].length, 1, `one visit to ${url}`);
+    return out[guids[url]][0];
+  };
+
+  Assert.equal(only(dst).visit_type, TRANSITION_REDIRECT_TEMPORARY);
+  Assert.equal(
+    only(dst).resolved_type,
+    TRANSITION_TYPED,
+    "A redirect target takes its source's type"
+  );
+  Assert.equal(
+    only(hop).resolved_type,
+    TRANSITION_REDIRECT_TEMPORARY,
+    "Only one hop is resolved, as in frecency"
+  );
+  Assert.equal(
+    only(link).resolved_type,
+    TRANSITION_LINK,
+    "A non-redirect keeps its own type"
+  );
+
+  await PlacesUtils.history.clear();
+});
+
+add_task(async function test_fetchVisitRatesByGuid_eligible_visits() {
+  const { fetchVisitRatesByGuid } = ChromeUtils.importESModule(
+    "resource://newtab/lib/SmartShortcutsRanker/RankShortcuts.mjs"
+  );
+  const {
+    TRANSITION_DOWNLOAD,
+    TRANSITION_FRAMED_LINK,
+    TRANSITION_LINK,
+    TRANSITION_REDIRECT_TEMPORARY,
+    TRANSITION_RELOAD,
+  } = PlacesUtils.history;
+  const url = "https://rates.example.com/";
+  const entry = "https://entry.example.com/";
+  let visitDate = Date.now() * 1000 - 60_000_000;
+  const visit = (nextURL, transition = TRANSITION_LINK, referrer) =>
+    PlacesTestUtils.addVisits({
+      url: nextURL,
+      transition,
+      referrer,
+      visitDate: (visitDate += 1_000_000),
+    });
+
+  await PlacesUtils.history.clear();
+  try {
+    await visit(url);
+    await visit("https://first.example.com/", TRANSITION_LINK, url);
+    await visit("https://second.example.com/", TRANSITION_LINK, url);
+    await visit(url);
+    await visit(url);
+    await visit(
+      "https://redirect-target.example.com/",
+      TRANSITION_REDIRECT_TEMPORARY,
+      url
+    );
+    await visit(entry);
+    await visit(url, TRANSITION_REDIRECT_TEMPORARY, entry);
+    await visit(url, TRANSITION_DOWNLOAD);
+    await visit(url, TRANSITION_FRAMED_LINK);
+    await visit(url, TRANSITION_RELOAD);
+
+    const { guid } = await PlacesUtils.history.fetch(url);
+    const rates = await fetchVisitRatesByGuid([{ guid }]);
+    Assert.equal(
+      rates.follow_on_rate[guid],
+      1 / 3,
+      "Two follow-ons count once for their source visit"
+    );
+    Assert.equal(
+      rates.redirect_dead_end_rate[guid],
+      1 / 3,
+      "A redirect arrival without a follow-on counts while the outgoing hop is excluded"
+    );
+
+    for (let i = 0; i < 9; i++) {
+      await visit(url);
+    }
+    await visit("https://recent-follow.example.com/", TRANSITION_LINK, url);
+    await visit(url);
+    await visit(
+      "https://recent-redirect.example.com/",
+      TRANSITION_REDIRECT_TEMPORARY,
+      url
+    );
+    const recentRates = await fetchVisitRatesByGuid([{ guid }]);
+    Assert.equal(
+      recentRates.follow_on_rate[guid],
+      1 / 10,
+      "The last 10 eligible visits include one with a follow-on"
+    );
+    Assert.equal(
+      recentRates.redirect_dead_end_rate[guid],
+      1 / 10,
+      "Skipping the outgoing hop brings an older redirect arrival into the window"
+    );
+  } finally {
+    await PlacesUtils.history.clear();
+  }
+});
+
+add_task(async function test_rankTopSites_visit_rates_are_finite() {
+  const Ranker = ChromeUtils.importESModule(
+    "resource://newtab/lib/SmartShortcutsRanker/RankShortcuts.mjs"
+  );
+  const Worker = ChromeUtils.importESModule(
+    "resource://newtab/lib/SmartShortcutsRanker/RankShortcutsWorkerClass.mjs"
+  );
+  const { NewTabUtils } = ChromeUtils.importESModule(
+    "resource://gre/modules/NewTabUtils.sys.mjs"
+  );
+  const { TRANSITION_LINK, TRANSITION_REDIRECT_TEMPORARY } =
+    PlacesUtils.history;
+  const sandbox = sinon.createSandbox();
+  await PlacesUtils.history.clear();
+  try {
+    const hop = "https://redirect.example.com/";
+    const landing = "https://landing.example.com/";
+    const followed = "https://followed.example.com/";
+    await PlacesTestUtils.addVisits([hop, followed]);
+    await PlacesTestUtils.addVisits({
+      url: landing,
+      transition: TRANSITION_REDIRECT_TEMPORARY,
+      referrer: hop,
+    });
+    await PlacesTestUtils.addVisits({
+      url: "https://destination.example.com/",
+      transition: TRANSITION_LINK,
+      referrer: followed,
+    });
+
+    const hopPage = await PlacesUtils.history.fetch(hop);
+    const landingPage = await PlacesUtils.history.fetch(landing);
+    const followedPage = await PlacesUtils.history.fetch(followed);
+    const missingPage = { guid: "missingGuid0" };
+    const features = ["follow_on_rate", "redirect_dead_end_rate"];
+    const provider = new Ranker.RankShortcutsProvider();
+    attachLocalWorker(provider, Worker);
+    sandbox.stub(provider.sc_obj, "get").resolves({});
+    sandbox.stub(provider, "getLatestInteractions").resolves({});
+    const rank = async pages => {
+      let snapshot;
+      const sites = await provider.rankTopSites(
+        pages.map(({ guid }) => ({ guid, frecency: 1 })),
+        {
+          trainhopConfig: {
+            smartShortcuts: {
+              enabled: true,
+              telem: true,
+              training_features: features,
+              ranking_features: features,
+              reporting_features: [...features, "training", "ranking"],
+              follow_on_rate_weight: 100,
+              redirect_dead_end_rate_weight: 100,
+            },
+          },
+        },
+        { onRankedSnapshot: value => (snapshot = value) }
+      );
+      for (const feature of features) {
+        Assert.ok(Number.isFinite(snapshot.norms[feature].mean), feature);
+        Assert.ok(Number.isFinite(snapshot.norms[feature].var), feature);
+      }
+      for (const { guid, scores } of sites) {
+        for (const feature of [...features, "training", "ranking"]) {
+          Assert.ok(
+            Number.isFinite(snapshot.score_map[guid][feature]),
+            feature
+          );
+          Assert.ok(Number.isFinite(scores[feature]), `Reported ${feature}`);
+        }
+      }
+      return snapshot.score_map;
+    };
+
+    const zeroScores = await rank([hopPage, missingPage]);
+    for (const { guid } of [hopPage, missingPage]) {
+      for (const feature of features) {
+        Assert.equal(zeroScores[guid][feature], 0, `Zero for ${feature}`);
+      }
+    }
+
+    const scores = await rank([
+      hopPage,
+      missingPage,
+      landingPage,
+      followedPage,
+    ]);
+    for (const feature of features) {
+      Assert.less(scores[hopPage.guid][feature], 0, `Normalized ${feature}`);
+      Assert.equal(
+        scores[hopPage.guid][feature],
+        scores[missingPage.guid][feature]
+      );
+    }
+    Assert.greater(scores[followedPage.guid].follow_on_rate, 0);
+    Assert.greater(scores[landingPage.guid].redirect_dead_end_rate, 0);
+
+    sandbox
+      .stub(NewTabUtils.activityStreamProvider, "executePlacesQuery")
+      .callThrough()
+      .withArgs(sinon.match("eligible_visits"))
+      .resolves([
+        [hopPage.guid, NaN, Infinity],
+        [missingPage.guid, -Infinity, null],
+      ]);
+    Assert.deepEqual(
+      await rank([hopPage, missingPage]),
+      zeroScores,
+      "Non-finite query results score the same as missing results"
+    );
+  } finally {
+    sandbox.restore();
+    await PlacesUtils.history.clear();
+  }
 });
 
 add_task(async function test_pruneShortcutInteractions() {
@@ -3468,20 +3969,20 @@ add_task(async function test_computeCtr2_default_priors() {
     ctr2_positive_prior: 1,
     ctr2_negative_prior: 9,
   });
-  Assert.less(Math.abs(out[0] - 0.15), 1e-12, "(2+1)/(10+1+9)");
-  Assert.less(Math.abs(out[1] - 0.1), 1e-12, "No interactions gives prior");
+  Assert.less(Math.abs(out.g1 - 0.15), 1e-12, "(2+1)/(10+1+9)");
+  Assert.less(Math.abs(out.g2 - 0.1), 1e-12, "No interactions gives prior");
   Assert.equal(stub.callCount, 1, "Only the ctr2 query runs");
 
   const fallback = await Ranker.computeCtr2(topsites, "t", "p");
   Assert.less(
-    Math.abs(fallback[1] - 1 / 1001),
+    Math.abs(fallback.g2 - 1 / 1001),
     1e-12,
     "Missing config uses the default priors"
   );
 
   Assert.deepEqual(
     await Ranker.computeCtr2([], "t", "p"),
-    [],
+    {},
     "Empty topsites"
   );
   sandbox.restore();
@@ -3523,7 +4024,7 @@ add_task(async function test_computeCtr2_empirical_priors() {
 
   const out = await Ranker.computeCtr2(topsites, "t", "p", cfg);
   Assert.less(
-    Math.abs(out[0] - 0.25),
+    Math.abs(out.g1 - 0.25),
     1e-12,
     "At full_clicks the prior mean is the median ctr"
   );
@@ -3539,12 +4040,12 @@ add_task(async function test_computeCtr2_empirical_priors() {
   );
   // w = 9 / 18: mean 0.5 * 0.25 + 0.5 * 0.1, strength 10
   Assert.less(
-    Math.abs(half[4] - 0.175),
+    Math.abs(half.g2 - 0.175),
     1e-12,
     "Blends the prior means equally at half of full_clicks"
   );
   Assert.less(
-    Math.abs(half[0] - 1.75 / (10 + 10)),
+    Math.abs(half.g1 - 1.75 / (10 + 10)),
     1e-12,
     "Unclicked candidates don't count toward the prior"
   );
@@ -3552,7 +4053,7 @@ add_task(async function test_computeCtr2_empirical_priors() {
   stub.resolves([]);
   const empty = await Ranker.computeCtr2([{ guid: "g1" }], "t", "p", cfg);
   Assert.less(
-    Math.abs(empty[0] - 0.1),
+    Math.abs(empty.g1 - 0.1),
     1e-12,
     "No clicked candidates keeps the configured priors"
   );
@@ -3573,7 +4074,7 @@ add_task(async function test_computeCtr2_cold_start_blend() {
   );
   stub.resolves([["a", 1, 1]]);
 
-  const [unseen] = await Ranker.computeCtr2(
+  const { g1: unseen } = await Ranker.computeCtr2(
     [{ guid: "g1" }, { guid: "a" }],
     "t",
     "p",
@@ -3615,7 +4116,12 @@ add_task(async function test_computeCtr2_floor_and_fallback() {
     ["a", 0, 0],
     ["b", 0, 0],
   ]);
-  const [underflow] = await Ranker.computeCtr2([{ guid: "g1" }], "t", "p", cfg);
+  const { g1: underflow } = await Ranker.computeCtr2(
+    [{ guid: "g1" }],
+    "t",
+    "p",
+    cfg
+  );
   Assert.less(
     Math.abs(underflow - 0.1),
     1e-12,
@@ -3623,7 +4129,12 @@ add_task(async function test_computeCtr2_floor_and_fallback() {
   );
 
   stub.resolves([["a", 1, 0]]);
-  const [noImps] = await Ranker.computeCtr2([{ guid: "g1" }], "t", "p", cfg);
+  const { g1: noImps } = await Ranker.computeCtr2(
+    [{ guid: "g1" }],
+    "t",
+    "p",
+    cfg
+  );
   Assert.less(
     Math.abs(noImps - 0.1),
     1e-12,
@@ -3635,8 +4146,8 @@ add_task(async function test_computeCtr2_floor_and_fallback() {
     ctr2_positive_prior: 0,
     ctr2_negative_prior: -5,
   });
-  Assert.ok(Number.isFinite(floored[0]), "Floored priors stay finite");
-  Assert.less(Math.abs(floored[0] - 0.5), 1e-12, "Both priors are floored");
+  Assert.ok(Number.isFinite(floored.g1), "Floored priors stay finite");
+  Assert.less(Math.abs(floored.g1 - 0.5), 1e-12, "Both priors are floored");
   sandbox.restore();
 });
 
@@ -3671,14 +4182,14 @@ add_task(async function test_computeCtr2_decay_sql() {
   // Floored alpha is 1e-3, no impressions: ctr2 = (clicks + 1e-3) / 1.001
   const ctrFor = clicks => (clicks + 1e-3) / 1.001;
 
-  const [decayed] = await run(0.05);
+  const { [place.guid]: decayed } = await run(0.05);
   Assert.less(
     Math.abs(decayed - ctrFor(1 + Math.exp(-0.7))),
     1e-4,
     "Clicks decay per day and events past the lookback are excluded"
   );
 
-  const [undecayed] = await run(0);
+  const { [place.guid]: undecayed } = await run(0);
   Assert.less(
     Math.abs(undecayed - ctrFor(2)),
     1e-4,
