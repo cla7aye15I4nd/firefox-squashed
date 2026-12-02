@@ -33,6 +33,10 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/AITabStore.sys.mjs",
   AuthProvider:
     "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs",
+  captureThumbnail:
+    "moz-src:///browser/components/aiwindow/models/HistoryThumbnails.sys.mjs",
+  getImageUrls:
+    "moz-src:///browser/components/aiwindow/ui/modules/A2UI.sys.mjs",
   ConversationStore:
     "moz-src:///browser/components/aiwindow/ui/modules/ConversationStore.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
@@ -342,7 +346,10 @@ const PAGE_NOT_EDITABLE_ERROR = "This page cannot be modified";
  * a description of what went wrong and its canonical error code (the one
  * reported to telemetry).
  *
- * @typedef {{metadata: AITabMetadata, surface: A2UISurface} | {error: string, code: string}} AITabResult
+ * `deniedUrls` lists the requested URLs that the conversation's security
+ * properties refused to read, so the page was built without them.
+ *
+ * @typedef {{metadata: AITabMetadata, surface: A2UISurface, deniedUrls: string[]} | {error: string, code: string}} AITabResult
  */
 
 /**
@@ -887,6 +894,57 @@ export class AITab {
   }
 
   /**
+   * Deletes every version of a stored page, the conversation that generated
+   * it and its history entries.
+   *
+   * This cannot be in one transaction because Conversations and AITabs live in different databases.
+   * The pages go first: a conversation with no pages is unreachable, while pages
+   * that outlive their conversation would still load by slug.
+   * Once the pages are gone, the delete has happened.
+   * Leftover conversation or history entries are logged rather than thrown.
+   *
+   * @param {string} slug - The persisted page's slug.
+   * @param {object} [options]
+   * @param {string[]} [options.historyUrls=[]] - Other URLs naming the same
+   *   page, such as a tab URL spelled differently, to remove from history too.
+   * @returns {Promise<boolean>} Whether a page with that slug existed.
+   */
+  static async deletePage(slug, { historyUrls = [] } = {}) {
+    const page = await lazy.AITabStore.getBySlug(slug);
+    if (!page) {
+      return false;
+    }
+    await lazy.AITabStore.deleteBySlug(page.slug);
+
+    // Delete the generation conversation because it holds the text extracted
+    // from every source page. Leave the chat named by `convId` because it is the
+    // user's own conversation, which outlives the page. Pages stored before
+    // `toolConvId` was recorded have no generation conversation to delete.
+    if (page.toolConvId) {
+      try {
+        await lazy.ConversationStore.deleteConversationById(page.toolConvId);
+      } catch (error) {
+        lazy.console.error(
+          "Deleted an AI Tab page but could not delete its conversation",
+          error
+        );
+      }
+    }
+
+    try {
+      await lazy.PlacesUtils.history.remove([
+        ...new Set([this.buildViewerURL(page.slug), ...historyUrls]),
+      ]);
+    } catch (error) {
+      lazy.console.error(
+        "Deleted an AI Tab page but could not remove it from history",
+        error
+      );
+    }
+    return true;
+  }
+
+  /**
    * Selects up to MAX_AITAB_CONTEXT_TABS unique context urls (http, https
    * or a smartpage) to build an AITab. Prioritizes candidate urls from
    * open tabs (sorted by lastAccessed), followed by the remaining
@@ -1098,7 +1156,7 @@ export class AITab {
     if (sources.error) {
       return sources;
     }
-    const { urlsUsed, readUrls, sourceText } = sources;
+    const { urlsUsed, readUrls, deniedUrls, sourceText } = sources;
 
     const focusText = AITab.#capped(focus);
 
@@ -1162,6 +1220,11 @@ export class AITab {
         lazy.console.error(`Could not save tool conversation: ${error}`)
       );
 
+    // A revision keeps its previous sources even if this turn adds none.
+    const pageSources = AITab.#mergeSources(
+      prior?.page.context?.urlsUsed,
+      urlsUsed
+    );
     // Fill in link-item favicons from Places, before the surface is linked or
     // stored.
     await AITab.#hydrateFavicons(structured.surface, signal);
@@ -1189,14 +1252,12 @@ export class AITab {
       howCreated: "chat",
       context: {
         creationPrompt: prior?.page.context?.creationPrompt || focusText,
-        // A revision keeps the sources the page was already built from: the
-        // turn that asked for it may have brought no URLs of its own.
-        urlsUsed: AITab.#mergeSources(prior?.page.context?.urlsUsed, urlsUsed),
+        urlsUsed: pageSources,
         relevantMemories: [],
       },
     };
 
-    return { metadata, surface: structured.surface };
+    return { metadata, surface: structured.surface, deniedUrls };
   }
 
   /**
@@ -1343,8 +1404,9 @@ export class AITab {
    *   check, so a page the chat may not read contributes nothing.
    * @param {AbortSignal} [options.signal] - Cancels the extractions.
    * @returns {Promise<{urlsUsed: AITabSource[], readUrls: string[],
-   *   sourceText: string}|{error: string}>} The sources in the order
-   *   requested, the URLs among them that could be read, and the text for the
+   *   deniedUrls: string[], sourceText: string}|{error: string}>} The sources
+   *   in the order requested, the URLs among them that could be read, those
+   *   the conversation's security properties refused, and the text for the
    *   prompt, or a description of why there is nothing to build from.
    */
   static async #collectSources({
@@ -1373,6 +1435,17 @@ export class AITab {
       // partial read, or inline content alongside unreadable pages, still
       // generates from what is there.
       if (!rawText && !contents.some(result => result.ok)) {
+        // A security refusal outranks any other failure: the user can only
+        // fix it by bringing the page in themselves, not by retrying.
+        const denied = urls.filter(
+          (url, index) => contents[index]?.accessDenied
+        );
+        if (denied.length) {
+          return {
+            error: `access to ${denied.join(", ")} was blocked because the conversation contains both private data and untrusted web content`,
+            code: "pages_access_denied",
+          };
+        }
         return {
           error: "none of the requested pages could be read",
           code: "pages_unreadable",
@@ -1439,6 +1512,7 @@ export class AITab {
     return {
       urlsUsed,
       readUrls: urls.filter((url, index) => contents[index]?.ok),
+      deniedUrls: urls.filter((url, index) => contents[index]?.accessDenied),
       sourceText: sourceParts.join(PAGE_BREAK),
     };
   }
@@ -1582,6 +1656,45 @@ export class AITab {
     };
     visit(ROOT_ID);
     return JSON.stringify(used);
+  }
+
+  /**
+   * Prepare thumbnails for the images selected in a saved page.
+   *
+   * @param {A2UISurface} surface - Saved page surface.
+   * @param {AITabSource[]} sources - Sources with preview URLs.
+   */
+  static async capturePageThumbnails(surface, sources) {
+    if (!sources.some(source => source?.imageUrl)) {
+      return;
+    }
+
+    const page = new lazy.A2UI(surface).toUI();
+    const imageUrls = AITab.getSourceImageUrls(
+      lazy.getImageUrls(page),
+      sources
+    );
+    await Promise.all(Array.from(imageUrls, url => lazy.captureThumbnail(url)));
+  }
+
+  /**
+   * @param {Set<string>} imageUrls - Image URLs selected in the generated page.
+   * @param {AITabSource[]} [sources] - Page sources with collected previews.
+   * @returns {Set<string>} Selected HTTP(S) previews from those sources.
+   */
+  static getSourceImageUrls(imageUrls, sources) {
+    const sourceImageUrls = new Set();
+    if (!imageUrls.size || !Array.isArray(sources)) {
+      return sourceImageUrls;
+    }
+
+    for (const source of sources) {
+      const imageUrl = source?.imageUrl;
+      if (imageUrls.has(imageUrl) && lazy.isAllowedURLProtocol(imageUrl)) {
+        sourceImageUrls.add(imageUrl);
+      }
+    }
+    return sourceImageUrls;
   }
 
   /**
@@ -1825,13 +1938,58 @@ export class AITab {
 
   /**
    * Rewrite shapes models commonly emit that the catalog rejects but whose
-   * meaning is unambiguous, so buildSurface can accept the page.
+   * meaning is unambiguous, or that a default covers, so buildSurface can
+   * accept the page.
    *
    * @param {A2UISurface} surface - Modified in place.
    * @returns {A2UISurface} `surface`.
    */
   static repairValidations(surface) {
-    return AITab.inlineListGroupItems(surface);
+    AITab.inlineListGroupItems(surface);
+    return AITab.fillTextBlockImagePositions(surface);
+  }
+
+  /**
+   * Give each TextBlock with an image but a missing or invalid
+   * `image_position` the side opposite the TextBlock with an image before it,
+   * in page order. The catalog requires the side so the model alternates
+   * them, but getting it wrong should not cost the user the page.
+   *
+   * @param {A2UISurface} surface - Modified in place.
+   * @returns {A2UISurface} `surface`.
+   */
+  static fillTextBlockImagePositions(surface) {
+    const components = surface?.components;
+    if (!Array.isArray(components)) {
+      return surface;
+    }
+    const children = components.find(
+      component => component?.id === ROOT_ID
+    )?.children;
+    const pageOrder = Array.isArray(children) ? children : [];
+    const rank = ({ id }) => {
+      const index = pageOrder.indexOf(id);
+      return index < 0 ? pageOrder.length : index;
+    };
+    const textBlocks = components
+      .filter(component => component?.component == "TextBlock")
+      .sort((a, b) => rank(a) - rank(b));
+
+    let previous = null;
+    for (const textBlock of textBlocks) {
+      if (!Object.hasOwn(textBlock, "image")) {
+        continue;
+      }
+      const given = textBlock.image_position;
+      if (given != "left" && given != "right") {
+        textBlock.image_position = previous == "left" ? "right" : "left";
+        lazy.console.warn(
+          `TextBlock "${textBlock.id}" has image_position ${JSON.stringify(given)}, using ${textBlock.image_position}`
+        );
+      }
+      previous = textBlock.image_position;
+    }
+    return surface;
   }
 
   /**

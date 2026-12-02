@@ -803,20 +803,15 @@ pref("places.semanticHistory.supportedRegions", "[[\"AU\",[\"en-*\"]],[\"CA\",[\
 
 // Embedding family used by Places semantic history. "static" or "contextual".
 // Settable via Nimbus (semanticHistoryEmbeddingType). An empty (or invalid)
-// value lets the family be picked from the home region, the locale and the OS.
+// value uses contextual on Mac/Windows and static elsewhere.
 pref("places.semanticHistory.embeddingType", "");
-
-// Region / locale pairs that get multilingual (contextual) embeddings. Same
-// format as supportedRegions, except a "*" region matches any region, so the
-// entries below read as "France in English or French, or French anywhere".
-pref("places.semanticHistory.multilingualEmbeddingRegions", "[[\"FR\",[\"en-*\",\"fr-*\"]],[\"*\",[\"fr-*\"]]]");
 
 // Dev / debug overrides for the contextual engine. Not exposed via Nimbus.
 pref("browser.ml.embedGen.textEmbeddingSize", 384);
 pref("browser.ml.embedGen.textEmbeddingFeatureModel", "");
 
 // Minimum length threshold for semantic history search
-pref("browser.urlbar.suggest.semanticHistory.minLength", 5);
+pref("browser.urlbar.suggest.semanticHistory.minLength", 8);
 
 // If `browser.urlbar.addons.featureGate` is true, this controls whether
 // addons suggestions are turned on.
@@ -2565,6 +2560,11 @@ pref("browser.smartwindow.searchTheWebFast", true);
 // written answer and its citations in one call. Takes precedence over
 // browser.smartwindow.searchTheWebFast.
 pref("browser.smartwindow.searchTheWebAnswers", false);
+
+// Smart Window: how many times search_the_web may reach the search provider
+// while the assistant writes one response. Further calls are refused and the
+// assistant is asked to answer with what it found.
+pref("browser.smartwindow.searchTheWebMaxCalls", 3);
 
 // Smart Window: approximate location (city, region, country) from Merino
 // geolocation, kept in memory.
