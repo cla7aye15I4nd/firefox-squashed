@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -43,6 +44,7 @@ private const val FULL_WIDTH_FRACTION = 1f
  * @param onWallpapers Invoked when "Wallpapers" menu item is selected.
  * @param onShare Invoked with the label of the visible match card when "Share" menu item is selected.
  * @param onRemove Invoked when "Remove widget" menu item is selected.
+ * @param onShown Invoked once when the widget is shown on the homepage.
  */
 @Suppress("LongParameterList")
 @Composable
@@ -55,6 +57,7 @@ fun SportsWidget(
     onWallpapers: () -> Unit = {},
     onShare: (label: String?) -> Unit = {},
     onRemove: () -> Unit = {},
+    onShown: () -> Unit = {},
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val widthFraction =
@@ -70,11 +73,13 @@ fun SportsWidget(
             )
         }
 
+    SideEffect(Unit) { onShown() }
+
     SportsCardPager(
         pages = pages.pages,
         header = { currentPage ->
             SportsWidgetHeader(
-                teamName = stringResource(R.string.wrex_widget_team_name),
+                teamName = stringResource(R.string.wrexham_afc_team_name),
                 drawableResId = R.drawable.team_badge_wrexham,
                 onMatchesAndResults = onMatchesAndResults,
                 onWallpapers = onWallpapers,

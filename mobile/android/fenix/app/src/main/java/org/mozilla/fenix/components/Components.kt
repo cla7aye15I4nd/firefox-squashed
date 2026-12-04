@@ -16,6 +16,8 @@ import androidx.core.content.getSystemService
 import com.google.android.play.core.review.ReviewManagerFactory
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import mozilla.components.concept.ai.controls.AIFeatureBlock
 import mozilla.components.concept.ai.controls.AIFeatureRegistry
 import mozilla.components.concept.integrity.RequestHashProvider
@@ -25,6 +27,9 @@ import mozilla.components.feature.addons.update.DefaultAddonUpdater
 import mozilla.components.feature.autofill.AutofillConfiguration
 import mozilla.components.feature.summarize.PageSummaryFeature
 import mozilla.components.feature.summarize.settings.SummarizationSettings
+import mozilla.components.feature.tab.settings.data.TabSettings
+import mozilla.components.feature.tab.settings.repository.DefaultTabSettingsRepository
+import mozilla.components.feature.tab.settings.repository.TabSettingsRepository
 import mozilla.components.feature.tabdata.coordinator.DefaultTabDataCoordinator
 import mozilla.components.feature.tabdata.coordinator.TabDataCoordinator
 import mozilla.components.lib.ai.controls.AIFeatureBlockStorage
@@ -387,6 +392,9 @@ class Components(
                             fetchMinIntervalSeconds = {
                                 FxNimbus.features.homepageWrexhamWidget.value().fetchThrottleSeconds
                             },
+                            livePollIntervalSeconds = {
+                                FxNimbus.features.homepageWrexhamWidget.value().liveMatchPollIntervalSeconds
+                            },
                             is24HourFormat = { DateFormat.is24HourFormat(context) },
                             visualCompletenessQueue = performance.visualCompletenessQueue,
                         ),
@@ -530,7 +538,9 @@ class Components(
     }
 
     val collectionsMigrationRepository: CollectionsMigrationRepository by lazy {
-        DefaultCollectionsMigrationRepository(settings)
+        DefaultCollectionsMigrationRepository(settings = settings) {
+            tabDataCoordinator.tabSettings.filterNotNull().first().tabGroupsEnabled
+        }
     }
 
     val relayFeatureIntegration by lazy {
@@ -617,6 +627,18 @@ class Components(
         )
     }
 
+    private val tabSettingsRepository: TabSettingsRepository by lazy {
+        DefaultTabSettingsRepository(
+            context = context,
+            scope = applicationScope,
+            defaultSettings =
+                TabSettings(
+                    tabGroupsEnabled = true,
+                    inactiveTabsEnabled = true,
+                ),
+        )
+    }
+
     val tabDataCoordinator: TabDataCoordinator by lazy {
         DefaultTabDataCoordinator(
             tabRepository =
@@ -626,8 +648,7 @@ class Components(
                     fenixBrowserUseCases = useCases.fenixBrowserUseCases,
                 ),
             tabGroupRepository = core.tabGroupRepository,
-            isInactiveTabsEnabled = settings::inactiveTabsAreEnabled,
-            isTabGroupsEnabled = settings::tabGroupsEnabled,
+            tabSettingsRepository = tabSettingsRepository,
             scope = applicationScope,
         )
     }

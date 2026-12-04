@@ -13,10 +13,10 @@ const { DIGEST_STATUS, DIGEST_SCHEDULE_TYPE } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs"
 );
 const { MEMORY_FILTER_COMPARATOR } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/services/MemoryStoreConstants.sys.mjs"
+  "moz-src:///browser/components/aiwindow/models/memories/MemoryStoreConstants.sys.mjs"
 );
 const { MemoryStore } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/services/MemoryStore.sys.mjs"
+  "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs"
 );
 const { AITab } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/aitab/AITab.sys.mjs"
@@ -32,12 +32,6 @@ const { Conversation } = ChromeUtils.importESModule(
 );
 const { PlacesTestUtils } = ChromeUtils.importESModule(
   "resource://testing-common/PlacesTestUtils.sys.mjs"
-);
-
-const path = PathUtils.join(
-  PathUtils.profileDir,
-  "memories",
-  "digests.json.lz4"
 );
 
 const WEEKLY_SCHEDULE = {
@@ -64,14 +58,19 @@ function makeDigestPartial(overrides = {}) {
 }
 
 /**
- * Resets the DigestStore and deletes the DigestStore file
+ * Deletes every stored digest.
  */
 async function resetStore() {
-  await DigestStore.testOnlyFlushAndResetCache();
-  await IOUtils.remove(path, { ignoreAbsent: true });
+  for (const { id } of await DigestStore.getDigests()) {
+    await DigestStore.deleteDigest(id);
+  }
 }
 
 add_setup(async function setup() {
+  //Needed because this pref is only default on Nightly
+  await SpecialPowers.pushPrefEnv({
+    set: [["browser.smartwindow.aitab.enabled", true]],
+  });
   registerCleanupFunction(resetStore);
   await resetStore();
 });
@@ -151,20 +150,48 @@ add_task(async function test_get_digest_by_id() {
 });
 
 /**
- * Tests getSuggestedDigests returns only suggested digests
+ * Tests getSuggestedDigests returns only suggested digests, strongest backing
+ * memory first
  */
 add_task(async function test_get_suggested_digests() {
-  const firstSuggested = await DigestManager.createDigest(makeDigestPartial());
-  await DigestManager.createDigest(makeDigestPartial(), { enableNow: true });
-  const disabled = await DigestManager.createDigest(makeDigestPartial());
-  await DigestManager.disableDigest(disabled.id);
-  const secondSuggested = await DigestManager.createDigest(makeDigestPartial());
-
-  Assert.deepEqual(
-    await DigestManager.getSuggestedDigests(),
-    [firstSuggested, secondSuggested],
-    "Returns only suggested digests in stored order"
+  const weak = await MemoryStore.addMemory({
+    memory_summary: "Following Lisbon tram news",
+    strength: 1,
+  });
+  const strong = await MemoryStore.addMemory({
+    memory_summary: "Following FC Porto matches",
+    strength: 5,
+  });
+  const weakSuggested = await DigestManager.createDigest(
+    makeDigestPartial({ memory_id: weak.id })
   );
+  const missingMemorySuggested = await DigestManager.createDigest(
+    makeDigestPartial({ memory_id: "mem.missing" })
+  );
+  await DigestManager.createDigest(
+    makeDigestPartial({ memory_id: strong.id }),
+    {
+      enableNow: true,
+    }
+  );
+  const disabled = await DigestManager.createDigest(
+    makeDigestPartial({ memory_id: strong.id })
+  );
+  await DigestManager.disableDigest(disabled.id);
+  const strongSuggested = await DigestManager.createDigest(
+    makeDigestPartial({ memory_id: strong.id })
+  );
+
+  try {
+    Assert.deepEqual(
+      await DigestManager.getSuggestedDigests(),
+      [strongSuggested, weakSuggested, missingMemorySuggested],
+      "Returns only suggested digests, by memory strength, missing memory last"
+    );
+  } finally {
+    await MemoryStore.hardDeleteMemory(weak.id);
+    await MemoryStore.hardDeleteMemory(strong.id);
+  }
 
   await resetStore();
   Assert.deepEqual(
@@ -318,13 +345,6 @@ add_task(async function test_create_digest() {
     "The digest is stored"
   );
 
-  await DigestStore.testOnlyFlushAndResetCache();
-  Assert.deepEqual(
-    await DigestManager.getDigests(),
-    [created],
-    "The digest persists after reloading from the file"
-  );
-
   await resetStore();
 });
 
@@ -364,13 +384,6 @@ add_task(async function test_create_digest_enable_now() {
     await DigestManager.getDigests(),
     [created, onDemand],
     "Both the enabled digests are stored"
-  );
-
-  await DigestStore.testOnlyFlushAndResetCache();
-  Assert.deepEqual(
-    await DigestManager.getDigests(),
-    [created, onDemand],
-    "Both digests persist after reloading from the file"
   );
 
   await resetStore();
@@ -958,6 +971,81 @@ add_task(async function test_enable_digest() {
 });
 
 /**
+ * Tests enableDigest takes a schedule for a digest without one, and rejects
+ * enabling without any schedule
+ */
+add_task(async function test_enable_digest_with_schedule() {
+  const unscheduled = makeDigestPartial();
+  delete unscheduled.schedule;
+  const suggestion = await DigestManager.createDigest(unscheduled);
+  Assert.strictEqual(
+    suggestion.schedule,
+    null,
+    "A suggestion needs no schedule"
+  );
+
+  await Assert.rejects(
+    DigestManager.enableDigest(suggestion.id),
+    /TypeError/,
+    "Rejects enabling a digest without a schedule"
+  );
+
+  const invalid = { type: DIGEST_SCHEDULE_TYPE.DAILY, hour: 25, minute: 0 };
+  await Assert.rejects(
+    DigestManager.enableDigest(suggestion.id, invalid),
+    /TypeError/,
+    "Rejects an invalid schedule"
+  );
+  Assert.deepEqual(
+    await DigestManager.getDigestById(suggestion.id),
+    suggestion,
+    "Rejected enables change nothing"
+  );
+
+  const weekly = {
+    type: DIGEST_SCHEDULE_TYPE.WEEKLY,
+    weekday: 2,
+    hour: 7,
+    minute: 45,
+  };
+  const enabled = await DigestManager.enableDigest(suggestion.id, weekly);
+  Assert.equal(enabled.status, DIGEST_STATUS.ENABLED, "Digest is enabled");
+  Assert.deepEqual(enabled.schedule, weekly, "The given schedule is saved");
+  const nextRun = new Date(enabled.next_run_time);
+  Assert.deepEqual(
+    [nextRun.getDay(), nextRun.getHours(), nextRun.getMinutes()],
+    [2, 7, 45],
+    "Next run follows the given schedule"
+  );
+
+  const daily = await DigestStore.addDigest(makeDigestPartial());
+  const replaced = await DigestManager.enableDigest(daily.id, weekly);
+  Assert.deepEqual(
+    replaced.schedule,
+    weekly,
+    "A given schedule replaces the digest's own"
+  );
+
+  await Assert.rejects(
+    DigestManager.createDigest(unscheduled, { enableNow: true }),
+    /TypeError/,
+    "createDigest rejects enableNow without a schedule"
+  );
+  await Assert.rejects(
+    DigestManager.editDigest(enabled.id, { schedule: null }),
+    /TypeError/,
+    "editDigest rejects removing an enabled digest's schedule"
+  );
+  Assert.deepEqual(
+    await DigestManager.getDigests(),
+    [enabled, replaced],
+    "Rejected calls store nothing"
+  );
+
+  await resetStore();
+});
+
+/**
  * Tests disableDigest disables a digest and clears its next run
  */
 add_task(async function test_disable_digest() {
@@ -988,6 +1076,23 @@ add_task(async function test_disable_digest() {
     created.schedule,
     disabled.schedule,
     "Disabling a digest doesn't clear its schedule"
+  );
+
+  const reenabled = await DigestManager.enableDigest(created.id);
+  Assert.equal(
+    reenabled.status,
+    DIGEST_STATUS.ENABLED,
+    "Re-enabling needs no new schedule"
+  );
+  Assert.deepEqual(
+    reenabled.schedule,
+    created.schedule,
+    "Re-enabling keeps the schedule"
+  );
+  Assert.greater(
+    reenabled.next_run_time,
+    Date.now(),
+    "Re-enabling schedules the next run from the kept schedule"
   );
 
   await resetStore();

@@ -1469,17 +1469,13 @@ pref("browser.history_swipe_animation.disabled", false);
   // horizontal scroll event. Thus, we can't assign anything other than normal
   // scrolling to shift+wheel.
   pref("mousewheel.with_shift.action", 1);
-  pref("mousewheel.with_alt.action", 2);
   pref("mousewheel.with_control.action", 1);
 #else
   // On the other platforms (non-macOS), user may use legacy mouse which
   // supports only vertical wheel but want to scroll horizontally.  For such
   // users, we should provide horizontal scroll with shift+wheel (same as
-  // Chrome). However, shift+wheel was used for navigating history.  For users
-  // who want to keep using this feature, let's enable it with alt+wheel.  This
-  // is better for consistency with macOS users.
+  // Chrome).
   pref("mousewheel.with_shift.action", 4);
-  pref("mousewheel.with_alt.action", 2);
 #endif
 
 pref("mousewheel.with_meta.action", 1);
@@ -2556,11 +2552,6 @@ pref("browser.smartwindow.searchQuery.apiKey", "");
 // main assistant instead of generating an answer from background page reads.
 pref("browser.smartwindow.searchTheWebFast", true);
 
-// Smart Window: when true, search_the_web asks Exa's /answers service for a
-// written answer and its citations in one call. Takes precedence over
-// browser.smartwindow.searchTheWebFast.
-pref("browser.smartwindow.searchTheWebAnswers", false);
-
 // Smart Window: how many times search_the_web may reach the search provider
 // while the assistant writes one response. Further calls are refused and the
 // assistant is asked to answer with what it found.
@@ -2572,6 +2563,17 @@ pref("browser.smartwindow.location.enabled", true);
 
 // Smart Window: how many identical client_error events one session records.
 pref("browser.smartwindow.telemetry.clientErrorCap", 20);
+
+// Smart Window: LLM-as-judge telemetry queue. The gap after each judge request
+// keeps us under the server's 20 rpm limit (at most 15 rpm) regardless of
+// latency. After a 429 the queue waits rateLimitBackoffMs, doubling per
+// consecutive 429, and drops its jobs after maxRateLimitAttempts.
+// rateLimitCooldownUntil is runtime state (epoch seconds).
+pref("browser.smartwindow.llmTelemetry.requestGapMs", 4000);
+pref("browser.smartwindow.llmTelemetry.maxQueueLength", 200);
+pref("browser.smartwindow.llmTelemetry.maxRateLimitAttempts", 3);
+pref("browser.smartwindow.llmTelemetry.rateLimitBackoffMs", 60000);
+pref("browser.smartwindow.llmTelemetry.rateLimitCooldownUntil", 0);
 
 // Smart Window Logging
 pref("browser.smartwindow.agentUI.logLevel", "Error");
@@ -3734,6 +3736,9 @@ pref("first-startup.category-tasks-enabled", true);
 #else
   pref("browser.menu.showViewImageInfo", false);
 #endif
+
+// Shows the 'Look Up "<selection>"' item in the context menu on macOS.
+pref("browser.menu.lookUp.enabled", true);
 
 // Handing URLs to external apps via the "Share URL" menu item could allow a proxy bypass
 #ifdef MOZ_PROXY_BYPASS_PROTECTION
