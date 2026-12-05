@@ -483,6 +483,9 @@ pref("browser.urlbar.newtab.featureGate", false);
 pref("browser.urlbar.newtab.variantA", false);
 pref("browser.urlbar.newtab.variantB", false);
 
+// Feature gate for the <moz-urlbar> on about:privatebrowsing.
+pref("browser.urlbar.aboutprivatebrowsing.featureGate", false);
+
 // Enable a certain level of urlbar logging to the Browser Console. See
 // ConsoleInstance.webidl.
 pref("browser.urlbar.loglevel", "Error");
@@ -549,6 +552,13 @@ pref("browser.urlbar.recentsearches.featureGate", true);
 
 // Enable Rich Entities.
 pref("browser.urlbar.richSuggestions.featureGate", true);
+
+// Temporary feature gate pref for urlbar UI changes in bug 2098337.
+#ifdef NIGHTLY_BUILD
+pref("browser.urlbar.uiImprovements2098337.featureGate", true);
+#else
+pref("browser.urlbar.uiImprovements2098337.featureGate", false);
+#endif
 
 // Feature gate pref for weather suggestions in the urlbar.
 pref("browser.urlbar.weather.featureGate", false);
@@ -952,6 +962,10 @@ pref("browser.download.openInSystemViewerContextMenuItem", true);
 
 // This records whether or not to show the 'Always open...' context menu item when appropriate
 pref("browser.download.alwaysOpenInSystemViewerContextMenuItem", true);
+
+// Controls whether the buttons that allows users to set Firefox as the default
+// PDF application appears in the downloads panel for PDF files
+pref("browser.download.pdfDefaultButtons.enabled", false);
 
 // Open downloaded file types internally for the given types.
 // This is a comma-separated list, the empty string ("") means no types are
@@ -2976,6 +2990,9 @@ pref("privacy.webrtc.showIndicatorsOnMacos14AndAbove", true);
 // Used for testing abort logic. 0 means no delay.
 pref("privacy.webrtc.preview.testGumDelayMs", 0);
 
+// Enable new screen sharing UI.
+pref("browser.screensharing-revamp.enabled", false);
+
 // Enable Smartblock embed placeholders
 pref("extensions.webcompat.smartblockEmbeds.enabled", true);
 
@@ -3376,8 +3393,12 @@ pref("devtools.inspector.simple-highlighters-reduced-motion", false);
 // Wheter or not Enter on inplace editor in the Rules view moves focus and activates
 // next inplace editor.
 pref("devtools.inspector.rule-view.focusNextOnEnter", true);
+#if defined(NIGHTLY_BUILD)
 // Enable Rules view CSS explainers
-pref("devtools.inspector.css-explainers", false);
+  pref("devtools.inspector.css-explainers", true);
+#else
+  pref("devtools.inspector.css-explainers", false);
+#endif
 
 // Whether or not the box model panel is opened in the layout view
 pref("devtools.layout.boxmodel.opened", true);
@@ -3682,7 +3703,7 @@ pref("devtools.debugger.features.async-live-stacks", false);
 #if defined(NIGHTLY_BUILD)
   pref("devtools.debugger.features.stylesheets-in-debugger", true);
 #else
-  pref("devtools.debugger.features.stylesheets-in-debugger", false); 
+  pref("devtools.debugger.features.stylesheets-in-debugger", false);
 #endif
 
 // When debugging a website, this pref controls if extension content scripts applied
@@ -3784,6 +3805,15 @@ pref("browser.firefox-view.virtual-list.enabled", true);
 // If the user has seen the pdf.js feature tour this value reflects the tour
 // message id, the id of the last screen they saw, and whether they completed the tour
 pref("browser.pdfjs.feature-tour", "{\"screen\":\"\",\"complete\":false}");
+
+// Enables the infobar that prompts users to set Firefox as the default app to open PDFs
+pref("browser.aboutpdf.defaultInfoBar.enabled", false);
+
+// Sets limit for the number of times the default PDF infobar is shown to users
+pref("browser.aboutpdf.defaultInfoBar.impressionLimit", 3);
+
+// Increments each time the default PDF infobar is shown to users
+pref("browser.aboutpdf.defaultInfoBar.impressionCount", 0);
 
 // Parameters for the swipe-to-navigation icon.
 //
