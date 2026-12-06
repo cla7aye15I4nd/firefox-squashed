@@ -2112,10 +2112,11 @@
   mirror: always
 
 # Gates about:smartpage, the viewer for pages Firefox generated on the user's
-# request. Read from C++ on the load and history paths, so it is static.
+# request. Read from C++ on the load and history paths, so it is static. Kill
+# switch only: the markets are set by browser.smartwindow.aitab.supportedRegions.
 - name: browser.smartwindow.aitab.enabled
   type: bool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 # Whether to show an about:blank window as early as possible for quick startup feedback.
@@ -16620,6 +16621,7 @@
   type: RelaxedAtomicBool
   value: false
   mirror: always
+  rust: true
 
 # The maximum allowed length for a URL - 1MB default.
 - name: network.standard-url.max-length
@@ -20349,6 +20351,12 @@
 - name: svg.image-element.force-sync-load
   type: bool
   value: true
+  mirror: always
+
+# Whether foreignObject can be used in the parent process
+- name: svg.foreignObject.parent-process.enabled
+  type: bool
+  value: false
   mirror: always
 
 # Tweak which elements are allowed in <svg:use> subtrees, and in which

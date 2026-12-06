@@ -1736,7 +1736,10 @@ add_task(async function check_is_auto_tab_grouping_available() {
       ["browser.ml.enable", true],
       ["browser.ml.checkForMemory", false],
       ["browser.smartwindow.autoTabGrouping.enabled", true],
-      ["browser.smartwindow.autoTabGrouping.supportedLocales", "en"],
+      [
+        "browser.smartwindow.autoTabGrouping.supportedRegions",
+        '[["*",["en-*"]]]',
+      ],
     ],
   });
   is(
@@ -1748,7 +1751,12 @@ add_task(async function check_is_auto_tab_grouping_available() {
   // Only French is supported here, and tests run in en-US, so the feature is
   // unavailable.
   await SpecialPowers.pushPrefEnv({
-    set: [["browser.smartwindow.autoTabGrouping.supportedLocales", "fr"]],
+    set: [
+      [
+        "browser.smartwindow.autoTabGrouping.supportedRegions",
+        '[["*",["fr-*"]]]',
+      ],
+    ],
   });
   is(
     await ASRouterTargeting.Environment.isAutoTabGroupingAvailable,
@@ -3272,7 +3280,7 @@ add_task(async function check_backupsInfo() {
 
   const testBackupResponse = {
     found: true,
-    backupFileToRestore: "/tmp/profile-backup.jsonlz4",
+    backupFileToRestore: true,
     multipleBackupsFound: false,
   };
 
