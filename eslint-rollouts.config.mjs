@@ -12,9 +12,9 @@ import sdl from "eslint-plugin-sdl";
  *
  * New exclusions SHOULD NOT be added to this list, unless they are part of a
  * rollout for a new rule, or otherwise agreed with the JavaScript usage, tools,
- * and style team: https://firefox-source-docs.mozilla.org/mots/index.html#javascript-usage-tools-and-style
+ * and style team: https://source.firefox.dev/docs/mots/index.html#javascript-usage-tools-and-style
  *
- * See https://firefox-source-docs.mozilla.org/code-quality/lint/linters/eslint/enabling-rules.html#enabling-a-new-rule
+ * See https://source.firefox.dev/docs/code-quality/lint/linters/eslint/enabling-rules.html#enabling-a-new-rule
  * for more information about roll-outs.
  */
 export default [
@@ -1789,7 +1789,6 @@ export default [
       "toolkit/components/viewsource/test/browser/browser_contextmenu.js",
       "toolkit/components/viewsource/test/browser/browser_open_docgroup.js",
       "toolkit/components/viewsource/test/browser/browser_validatefilename.js",
-      "toolkit/components/windowcreator/test/browser_save_form_input_state.js",
       "toolkit/content/tests/browser/browser_crash_previous_frameloader.js",
       "toolkit/content/tests/browser/browser_isSynthetic.js",
       "toolkit/content/tests/browser/head.js",

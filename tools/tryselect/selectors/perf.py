@@ -63,6 +63,7 @@ TREEHERDER_BASE_URL = "https://treeherder.mozilla.org/jobs?repo=%s&revision=%s"
 TREEHERDER_TRY_LANDO_BASE_URL = (
     "https://treeherder.mozilla.org/jobs?repo=try&landoInstance=%s&landoCommitID=%s"
 )
+TREEHERDER_ALERT_SUMMARY_URL = "https://treeherder.mozilla.org/perfherder/alerts?id=%s"
 TREEHERDER_ALERT_TASKS_URL = (
     "https://treeherder.mozilla.org/api/performance/alertsummary-tasks/?id=%s"
 )
@@ -101,7 +102,6 @@ class PerfParser(CompareParser):
     common_groups = ["push", "preset"]
     task_configs = [
         "artifact",
-        "browsertime",
         "build-car",
         "disable-pgo",
         "env",
@@ -1262,7 +1262,10 @@ class PerfParser(CompareParser):
             selected_categories_msg = f"{selected_categories_msg[:200]}...\n...{selected_categories_msg[200:]}"
         msg = f"Perf selections={selected_categories_msg} \nQueries={json.dumps(queries, indent=4)}"
         if alert_summary_id:
-            msg = f"Perf alert summary id={alert_summary_id}"
+            msg = (
+                f"Perf alert summary id={alert_summary_id}\n"
+                f"Alert summary: {TREEHERDER_ALERT_SUMMARY_URL % alert_summary_id}"
+            )
 
         new_commit_message = msg
         base_commit_message = msg
@@ -1770,5 +1773,5 @@ def run(**kwargs):
     )
     print(
         "For more information on the performance tests, see our PerfDocs here:\n"
-        "https://firefox-source-docs.mozilla.org/testing/perfdocs/"
+        "https://source.firefox.dev/docs/testing/perfdocs/"
     )

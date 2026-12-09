@@ -1233,6 +1233,13 @@ def test_full_run(options, call_counts, log_ind, expected_log_message):
             in new_commit_message
         ) == has_base_push
 
+        if options.get("alert"):
+            assert new_commit_message.startswith(
+                f"Perf alert summary id={options['alert']}\n"
+                "Alert summary: https://treeherder.mozilla.org/perfherder/alerts"
+                f"?id={options['alert']}"
+            )
+
 
 @pytest.mark.parametrize(
     "options, call_counts, log_ind, expected_log_message",
@@ -1715,7 +1722,7 @@ def test_save_revision_treeherder(args, call_counts, exists_cache_file):
             [9, 0, 0, 8],
             (
                 "For more information on the performance tests, see our "
-                "PerfDocs here:\nhttps://firefox-source-docs.mozilla.org/testing/perfdocs/"
+                "PerfDocs here:\nhttps://source.firefox.dev/docs/testing/perfdocs/"
             ),
             False,
         ),

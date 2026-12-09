@@ -216,7 +216,7 @@ const PERMS_NOT_IN_MV2 = new Set([
 ]);
 
 // Message included in warnings and errors related to privileged permissions and
-// privileged manifest properties. Provides a link to the firefox-source-docs.mozilla.org
+// privileged manifest properties. Provides a link to the https://source.firefox.dev/docs/
 // section related to developing and sign Privileged Add-ons.
 const PRIVILEGED_ADDONS_DEVDOCS_MESSAGE =
   "See https://mzl.la/3NS9KJd for more details about how to develop a privileged add-on.";
@@ -3759,7 +3759,7 @@ export class Extension extends ExtensionData {
   }
 
   get manifestCacheKey() {
-    return [this.id, this.version, Services.locale.appLocaleAsBCP47];
+    return [this.id, this.version, Services.locale.appLocale];
   }
 
   saveStartupData() {
@@ -4056,7 +4056,7 @@ export class Extension extends ExtensionData {
       let locales = await this.promiseLocales();
 
       let matches = Services.locale.negotiateLanguages(
-        Services.locale.appLocalesAsBCP47,
+        Services.locale.appLocales,
         Array.from(locales.keys()),
         this.defaultLocale
       );

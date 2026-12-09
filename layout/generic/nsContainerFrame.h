@@ -274,20 +274,24 @@ class nsContainerFrame : public nsSplittableFrame {
    *
    * @param aStatus The reflow statuses of any reflowed absolute children will
    * be merged into aStatus; aside from that, this method won't modify aStatus.
+   * @param aOldSize Our size before this reflow, if it is known and the
+   * containing block's size can't change without our size changing. Without
+   * it, the containing block is assumed to have changed size.
    */
   void ReflowAbsoluteFrames(nsPresContext* aPresContext,
                             ReflowOutput& aDesiredSize,
                             const ReflowInput& aReflowInput,
-                            nsReflowStatus& aStatus);
+                            nsReflowStatus& aStatus,
+                            const Maybe<nsSize>& aOldSize = Nothing());
 
   /**
    * A convenience method to call ReflowAbsoluteFrames() and
    * FinishAndStoreOverflow().
    */
-  void FinishReflowWithAbsoluteFrames(nsPresContext* aPresContext,
-                                      ReflowOutput& aDesiredSize,
-                                      const ReflowInput& aReflowInput,
-                                      nsReflowStatus& aStatus);
+  void FinishReflowWithAbsoluteFrames(
+      nsPresContext* aPresContext, ReflowOutput& aDesiredSize,
+      const ReflowInput& aReflowInput, nsReflowStatus& aStatus,
+      const Maybe<nsSize>& aOldSize = Nothing());
 
   // ==========================================================================
   /* Overflow containers are continuation frames that hold overflow. They
@@ -326,7 +330,7 @@ class nsContainerFrame : public nsSplittableFrame {
    * See nsBlockFrame::Reflow for a sample implementation.
    *
    * For more information, see
-   * https://firefox-source-docs.mozilla.org/layout/LayoutOverview.html#fragmentation
+   * https://source.firefox.dev/docs/layout/LayoutOverview.html#fragmentation
    *
    * Note that Flex/GridContainerFrame doesn't use nsOverflowContinuationTracker
    * so the above doesn't apply.  Flex/Grid containers may have items that

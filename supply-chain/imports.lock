@@ -64,6 +64,13 @@ user-id = 106639
 user-login = "afranchuk"
 user-name = "Alex Franchuk"
 
+[[publisher.canonical_json]]
+version = "0.7.0"
+when = "2026-04-28"
+user-id = 97694
+user-login = "leplatrem"
+user-name = "Mathieu Leplatre"
+
 [[publisher.cc]]
 version = "1.0.89"
 when = "2024-03-04"
@@ -154,6 +161,34 @@ when = "2021-02-14"
 user-id = 5946
 user-login = "jrmuizel"
 user-name = "Jeff Muizelaar"
+
+[[publisher.cubeb]]
+version = "0.39.0"
+when = "2026-12-08"
+user-id = 1258
+user-login = "padenot"
+user-name = "Paul Adenot"
+
+[[publisher.cubeb-backend]]
+version = "0.39.0"
+when = "2026-12-08"
+user-id = 1258
+user-login = "padenot"
+user-name = "Paul Adenot"
+
+[[publisher.cubeb-core]]
+version = "0.39.0"
+when = "2026-12-08"
+user-id = 1258
+user-login = "padenot"
+user-name = "Paul Adenot"
+
+[[publisher.cubeb-sys]]
+version = "0.39.0"
+when = "2026-12-08"
+user-id = 1258
+user-login = "padenot"
+user-name = "Paul Adenot"
 
 [[publisher.derive_arbitrary]]
 version = "1.4.1"

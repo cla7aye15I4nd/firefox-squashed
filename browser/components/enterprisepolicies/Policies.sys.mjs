@@ -1114,6 +1114,8 @@ export var Policies = {
         "browser.download.dir",
         lazy.replacePathVariables(param)
       );
+      // Don't lock folderList; that disables the download folder UI.
+      lazy.PoliciesUtils.setDefaultPref("browser.download.folderList", 2);
     },
   },
 
@@ -3943,7 +3945,7 @@ export var Policies = {
 
         const preferredLanguage = topWebPreferredLanguage.length
           ? topWebPreferredLanguage
-          : Services.locale.appLocaleAsBCP47;
+          : Services.locale.appLocale;
 
         lazy.PoliciesUtils.setDefaultPref(
           "browser.translations.mostRecentTargetLanguages",
