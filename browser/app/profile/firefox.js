@@ -2279,9 +2279,6 @@ pref("browser.newtabpage.activity-stream.hideTopSitesWithSearchParam", "mfadid=a
 // Communicates to AboutNewTabChild whether or not it should load the classic scripts or do nothing.
 pref("browser.newtabpage.activity-stream.selfLoading.enabled", true);
 
-// Enables the Nova UI refresh for the new tab page.
-pref("browser.newtabpage.activity-stream.nova.enabled", true, locked);
-
 // Set to true to enable debug logging for AboutNewTabResourceMapping.
 pref("browser.newtabpage.resource-mapping.log", false);
 
@@ -2568,6 +2565,8 @@ pref("browser.smartwindow.agent.expiry.maxAgeDays", 90);
 // Lets "Write it for me" in the monitor create form fill in a generated task
 // name and condition.
 pref("browser.smartwindow.agent.suggestions.enabled", true);
+// Gates the whole research agent, starting with the /research command.
+pref("browser.smartwindow.research.enabled", false);
 
 
 // Smart Window: Exa search endpoint, used by the search_the_web agentic flow (bug 2037948)

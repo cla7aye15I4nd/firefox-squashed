@@ -115,6 +115,8 @@ subsuite = "mozbuild"
 
 ["controller/test_jobserver.py"]
 
+["controller/test_resource_markers.py"]
+
 ["controller/test_source_repo.py"]
 
 ["frontend/test_context.py"]
@@ -138,6 +140,8 @@ subsuite = "mozbuild"
 ["repackaging/test_deb.py"]
 
 ["repackaging/test_flatpak.py"]
+
+["repackaging/test_install_script_desktop_entry.py"]
 
 ["repackaging/test_utils.py"]
 
