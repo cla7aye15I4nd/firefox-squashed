@@ -8973,12 +8973,6 @@
 #endif
   mirror: once
 
-# Whether or not to fallback from WebRender to Software WebRender.
-- name: gfx.webrender.fallback.software
-  type: bool
-  value: true
-  mirror: once
-
 #ifdef XP_WIN
   # Use IDCompositionFilterEffect to color manage dcomp surfaces.
 -   name: gfx.webrender.dcomp.color-manage-with-filters
@@ -9043,12 +9037,6 @@
   value: @IS_NIGHTLY_BUILD@
   mirror: once
 #endif
-
-# Whether or not fallback to Software WebRender requires the GPU process.
-- name: gfx.webrender.fallback.software.requires-gpu-process
-  type: bool
-  value: false
-  mirror: once
 
 - name: gfx.webrender.program-binary-disk
   type: bool
@@ -10921,7 +10909,7 @@
 #if defined(XP_WIN) || defined(MOZ_WIDGET_ANDROID) || defined(XP_MACOSX)
   value: true
 #elif defined(MOZ_X11)
-  value: false  # we'd like this to be @IS_NIGHTLY_BUILD@, see Bug 1927058
+  value: @IS_NIGHTLY_BUILD@
 #else
   value: false
 #endif
@@ -11849,6 +11837,11 @@
   value: 0.750f
   mirror: always
 
+- name: layout.css.scroll-snap.snap-event.enabled
+  type: bool
+  value: false
+  mirror: always
+
 # Whether container scroll-state queries are enabled.
 - name: layout.css.scroll-state.enabled
   type: RelaxedAtomicBool
@@ -12624,15 +12617,6 @@
   value: false
   mirror: always
 
-# Enable the spec-compliant behavior to consider the first and last inline
-# fragments when computing the inline containing block's rectangle for
-# absolutely positioned frames per
-# https://drafts.csswg.org/css-position-3/#absolute-cb
-- name: layout.abspos.fragment-aware-inline-cb.enabled
-  type: bool
-  value: true
-  mirror: always
-
 #---------------------------------------------------------------------------
 # Prefs starting with "logging."
 #---------------------------------------------------------------------------
@@ -13204,7 +13188,7 @@
 #if defined(MOZ_WIDGET_GTK)
   value: true
 #elif defined(XP_WIN)
-  value: @IS_NIGHTLY_BUILD@
+  value: @IS_NIGHTLY_OR_DEV_EDITION@
 #elif defined(ANDROID)
   value: true
 #else
@@ -13734,7 +13718,7 @@
 # 4 : enabled blocked by default via Remote Settings
 -   name: media.eme.mfcdm.origin-filter.enabled
     type: RelaxedAtomicUint32
-#ifdef NIGHTLY_BUILD
+#if defined(NIGHTLY_BUILD) || defined(MOZ_DEV_EDITION)
     value: 3
 #else
     value: 4
@@ -16174,6 +16158,12 @@
   value: true
   mirror: always
 
+# Enables loading ai: URLs, which serve AI-generated content.
+- name: network.ai-scheme.enabled
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+
 # Enable 103 Early Hint status code (RFC 8297)
 - name: network.early-hints.enabled
   type: RelaxedAtomicBool
@@ -18075,7 +18065,8 @@
 
 # Use Happy Eyeballs to establish the inner connection through a CONNECT
 # tunnel, instead of creating the tunnel synchronously and letting the real
-# transaction drive the CONNECT.
+# transaction drive the CONNECT. Has no effect unless
+# network.http.happy_eyeballs_proxy_enabled is also true.
 - name: network.http.happy_eyeballs_tunnel_enabled
   type: RelaxedAtomicBool
   value: @IS_NIGHTLY_BUILD@
@@ -22323,7 +22314,7 @@
 # Whether to enable swipe-to-nav on touchscreen.
 - name: widget.swipe.touchscreen.enabled
   type: bool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 # Whether to provide haptic feedback when crossing the swipe navigation threshold.
