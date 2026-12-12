@@ -2965,6 +2965,17 @@
 #endif
   mirror: always
 
+# ProcessingInstruction attribute accessors
+# (https://dom.spec.whatwg.org/#interface-processinginstruction).
+- name: dom.processing-instruction-attributes.enabled
+  type: RelaxedAtomicBool
+#ifdef FUZZING
+  value: true
+#else
+  value: false
+#endif
+  mirror: always
+
 
 # Whether the commandfor "toggle" and "open" details commands are enabled
 - name: dom.element.commandfor.on_details.enabled
@@ -10909,7 +10920,7 @@
 #if defined(XP_WIN) || defined(MOZ_WIDGET_ANDROID) || defined(XP_MACOSX)
   value: true
 #elif defined(MOZ_X11)
-  value: @IS_NIGHTLY_BUILD@
+  value: false  # we'd like this to be @IS_NIGHTLY_BUILD@, see Bug 1927058
 #else
   value: false
 #endif
@@ -19614,6 +19625,21 @@
   value: 0
 #endif
   mirror: always
+
+#if defined(XP_MACOSX)
+# Whether the process is launched with TCC responsibility disclaimed when
+# the parent process is not responsible for itself, e.g. when launched from a
+# terminal.
+- name: security.sandbox.gpu.disclaim-inherited-tcc
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
+- name: security.sandbox.gmp.disclaim-inherited-tcc
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+#endif
 
 # Enrollment preferences for the win32k experiment, set and managed by Normandy
 - name: security.sandbox.content.win32k-experiment.enrollmentStatus

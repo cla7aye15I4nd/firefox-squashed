@@ -15,6 +15,7 @@ export PATH="$MOZ_FETCHES_DIR/binutils/bin:$MOZ_FETCHES_DIR/clang/bin:$PATH"
 # surrounding code provides its own memcpy and memset, it doesn't have a
 # memmove, which clang 24 starts producing from copy loops. -ffreestanding
 # avoids producing those.
+cat <<'EOF' >$MOZ_FETCHES_DIR/clang/bin/i686-w64-mingw32-gcc
 #!/bin/sh
 case "$@" in
 */CallCPP.S)
