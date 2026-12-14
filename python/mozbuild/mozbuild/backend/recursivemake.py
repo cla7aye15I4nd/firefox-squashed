@@ -1192,9 +1192,12 @@ class RecursiveMakeBackend(MakeBackend):
             rule.add_commands(commands)
 
             # The track says what the install put where. Giving it a rule lets
-            # another rule depend on it before the install has run.
+            # another rule depend on it before the install has run. The install
+            # runs in pre-export through install-manifests, so the track only
+            # depends on it when the track is missing.
+            track = f"$(DEPTH)/install_{underscored}.track"
             root_deps_mk.add_statement(
-                f"$(DEPTH)/install_{underscored}.track: {target} ;"
+                f"{track}: $(if $(wildcard {track}),,{target}) ;"
             )
 
         self._add_staged_objdir_rules(root_deps_mk)
@@ -2467,8 +2470,16 @@ class RecursiveMakeBackend(MakeBackend):
                     dep,
                 ))
 
+        # GNU make processes the double-colon rules of a target one after
+        # another, prerequisites included, so the bundles of a directory are
+        # prerequisites of one single-colon target for make to assemble them
+        # in parallel.
+        bundles_target = f"macos-bundles-{tier}"
+        bundle_target = "macos-bundle-" + spec_name.removesuffix(".bundle.json")
         fragment = Makefile()
-        rule = fragment.create_rule(targets=targets)
+        fragment.create_rule(targets=targets).add_dependencies([bundles_target])
+        fragment.create_rule(targets=[bundles_target]).add_dependencies([bundle_target])
+        rule = fragment.create_rule(targets=[bundle_target])
         rule.add_dependencies(
             [self._pretty_path(p, backend_file) for p in inputs] + [spec_name]
         )
@@ -2476,8 +2487,10 @@ class RecursiveMakeBackend(MakeBackend):
             f"$(call py_action,assemble_macos_bundle {safe_name},{spec_name})"
         ])
         fragment.dump(backend_file, removal_guard=False)
+        phony = [bundles_target, bundle_target]
         if spec["stage"]:
-            backend_file.write(".PHONY: repackage\n")
+            phony.append("repackage")
+        backend_file.write(f".PHONY: {' '.join(phony)}\n")
 
         self._no_skip[tier].add(backend_file.relobjdir)
 
