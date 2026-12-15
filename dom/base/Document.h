@@ -2952,6 +2952,9 @@ class Document : public nsINode,
       nsIURI* aURI, nsIReferrerInfo* aReferrerInfo, nsINode* aRequestingNode,
       ExternalResourceLoad** aPendingLoad);
 
+  // Returns whether we can load a particular external resource.
+  bool CanLoadExternalResource(nsIURI* aURI) const;
+
   /**
    * Enumerate the external resource documents associated with this document.
    * The enumerator callback should return CallState::Continue to continue
@@ -3848,6 +3851,8 @@ class Document : public nsINode,
   void MozSetImageElement(const nsAString& aImageElementId, Element* aElement);
   nsIURI* GetDocumentURIObject() const;
   // Not const because all the fullscreen goop is not const
+  // Returns the Fluent message identifier, in FluentResourceFile::DOM, of the
+  // reason why fullscreen is not allowed, or nullptr.
   const char* GetFullscreenError(CallerType);
   bool FullscreenEnabled(CallerType aCallerType) {
     return !GetFullscreenError(aCallerType);

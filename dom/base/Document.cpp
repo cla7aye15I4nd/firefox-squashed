@@ -125,6 +125,7 @@
 #include "mozilla/StaticPrefs_page_load.h"
 #include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StaticPrefs_security.h"
+#include "mozilla/StaticPrefs_svg.h"
 #include "mozilla/StaticPrefs_widget.h"
 #include "mozilla/StaticPresData.h"
 #include "mozilla/StorageAccess.h"
@@ -10617,17 +10618,32 @@ nsIPermissionDelegateHandler* Document::PermDelegateHandler() {
   return GetPermissionDelegateHandler();
 }
 
+bool Document::CanLoadExternalResource(nsIURI* aURI) const {
+  if (!mDisplayDocument) {
+    // If we're not an external resource ourselves, then everything is fair.
+    return true;
+  }
+  if (aURI->SchemeIs("data")) {
+    // data: uris are always fine.
+    return true;
+  }
+  return !StaticPrefs::svg_external_resource_document_only_allow_data_urls();
+}
+
 Document* Document::RequestExternalResource(
     nsIURI* aURI, nsIReferrerInfo* aReferrerInfo, nsINode* aRequestingNode,
     ExternalResourceLoad** aPendingLoad) {
   MOZ_ASSERT(aURI, "Must have a URI");
   MOZ_ASSERT(aRequestingNode, "Must have a node");
   MOZ_ASSERT(aReferrerInfo, "Must have a referrerInfo");
+  if (!CanLoadExternalResource(aURI)) {
+    *aPendingLoad = nullptr;
+    return nullptr;
+  }
   if (const RefPtr<Document> displayDoc = mDisplayDocument) {
     return displayDoc->RequestExternalResource(aURI, aReferrerInfo,
                                                aRequestingNode, aPendingLoad);
   }
-
   return mExternalResourceMap.RequestResource(
       aURI, aReferrerInfo, aRequestingNode, this, aPendingLoad);
 }
@@ -17382,17 +17398,17 @@ static bool HasFullscreenSubDocument(Document& aDoc) {
 }
 
 // Returns nullptr if a request for Fullscreen API is currently enabled
-// in the given document. Returns a static string indicates the reason
+// in the given document. Returns the Fluent message identifier of the reason
 // why it is not enabled otherwise.
 const char* Document::GetFullscreenError(CallerType aCallerType) {
   if (!StaticPrefs::full_screen_api_enabled()) {
-    return "FullscreenDeniedDisabled";
+    return "dom-fullscreen-denied-disabled";
   }
 
   BrowsingContext* bc = GetBrowsingContext();
   // https://github.com/WICG/document-picture-in-picture/issues/133
   if (!bc || bc->Top()->GetIsDocumentPiP()) {
-    return "FullscreenDeniedPiP";
+    return "dom-fullscreen-denied-pip";
   }
 
   if (aCallerType == CallerType::System) {
@@ -17402,17 +17418,17 @@ const char* Document::GetFullscreenError(CallerType aCallerType) {
   }
 
   if (!IsVisible()) {
-    return "FullscreenDeniedHidden";
+    return "dom-fullscreen-denied-hidden";
   }
 
   if (!PermissionsPolicyUtils::IsFeatureAllowed(this, u"fullscreen"_ns)) {
-    return "FullscreenDeniedPermissionsPolicy";
+    return "dom-fullscreen-denied-permissions-policy";
   }
 
   // Ensure that all containing elements are <iframe> and have allowfullscreen
   // attribute set.
   if (!bc->FullscreenAllowed()) {
-    return "FullscreenDeniedContainerNotAllowed";
+    return "dom-fullscreen-denied-container-not-allowed";
   }
 
   return nullptr;
@@ -17475,19 +17491,19 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
                : ElementReadyCheckResult::eKeyboardLockOnly;
   }
   if (!elem->IsInComposedDoc()) {
-    aRequest.Reject("FullscreenDeniedNotInDocument");
+    aRequest.Reject("dom-fullscreen-denied-not-in-document");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->IsPopoverOpen()) {
-    aRequest.Reject("FullscreenDeniedPopoverOpen");
+    aRequest.Reject("dom-fullscreen-denied-popover-open");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->OwnerDoc() != this) {
-    aRequest.Reject("FullscreenDeniedMovedDocument");
+    aRequest.Reject("dom-fullscreen-denied-moved-document");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (!GetWindow()) {
-    aRequest.Reject("FullscreenDeniedLostWindow");
+    aRequest.Reject("dom-fullscreen-denied-lost-window");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (const char* msg = GetFullscreenError(aRequest.mCallerType)) {
@@ -17495,15 +17511,15 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (HasFullscreenSubDocument(*this)) {
-    aRequest.Reject("FullscreenDeniedSubDocFullScreen");
+    aRequest.Reject("dom-fullscreen-denied-subdocument-fullscreen");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->IsHTMLElement(nsGkAtoms::dialog)) {
-    aRequest.Reject("FullscreenDeniedHTMLDialog");
+    aRequest.Reject("dom-fullscreen-denied-html-dialog");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (!nsContentUtils::IsChromeDoc(this) && !IsInFocusedTab(this)) {
-    aRequest.Reject("FullscreenDeniedNotFocusedTab");
+    aRequest.Reject("dom-fullscreen-denied-not-focused-tab");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   const bool isActiveDocumentChainConsistent = ([self = this]() {
@@ -17523,7 +17539,7 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
     return true;
   })();
   if (!isActiveDocumentChainConsistent) {
-    aRequest.Reject("FullscreenDeniedHidden");
+    aRequest.Reject("dom-fullscreen-denied-hidden");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   return ElementReadyCheckResult::eOk;
@@ -17605,7 +17621,7 @@ void Document::RequestFullscreenInContentProcess(
     UniquePtr<FullscreenRequest> aRequest, bool aApplyFullscreenDirectly) {
   MOZ_ASSERT(XRE_IsContentProcess());
   if (!CheckFullscreenAllowedElementType(aRequest->Element())) {
-    aRequest->Reject("FullscreenDeniedNotHTMLSVGOrMathML");
+    aRequest->Reject("dom-fullscreen-denied-not-html-svg-or-mathml");
     return;
   }
 
@@ -17680,7 +17696,7 @@ void Document::RequestFullscreenInParentProcess(
   }
 
   if (!CheckFullscreenAllowedElementType(aRequest->Element())) {
-    aRequest->Reject("FullscreenDeniedNotHTMLSVGOrMathML");
+    aRequest->Reject("dom-fullscreen-denied-not-html-svg-or-mathml");
     return;
   }
 

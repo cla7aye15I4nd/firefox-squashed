@@ -6377,6 +6377,12 @@
   value: @IS_NIGHTLY_BUILD@
   mirror: always
 
+# Whether ML-DSA in WebCrypto is enabled.
+- name: dom.webcrypto.mldsa.enabled
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+
 # Is support for the WebGPU API enabled?
 #
 # When this condition changes, be sure to update the `run-if` / `skip-if`
@@ -8409,18 +8415,6 @@
   mirror: always
 
 #ifdef MOZ_X11
-# Whether to force using GLX over EGL.
-- name: gfx.x11-egl.force-disabled
-  type: bool
-  value: false
-  mirror: once
-
-# Whether to force using EGL over GLX.
-- name: gfx.x11-egl.force-enabled
-  type: bool
-  value: false
-  mirror: once
-
 - name: gfx.x11.glx_sgi_video_sync
   type: bool
   value: false
@@ -11852,11 +11846,6 @@
 - name: layout.css.scroll-snap.prediction-sensitivity
   type: AtomicFloat
   value: 0.750f
-  mirror: always
-
-- name: layout.css.scroll-snap.snap-event.enabled
-  type: bool
-  value: false
   mirror: always
 
 # Whether container scroll-state queries are enabled.
@@ -19240,18 +19229,6 @@
   value: true
   mirror: always
 
-# Enable the heuristic to allow storage access for recent visited pages
-- name: privacy.restrict3rdpartystorage.heuristic.recently_visited
-  type: bool
-  value: false
-  mirror: always
-
-# Valid time gap since last visit
-- name: privacy.restrict3rdpartystorage.heuristic.recently_visited_time
-  type: uint32_t
-  value: 600    # 10 minutes
-  mirror: always
-
 # Whether to exclude third-party trackers from the storage access heuristics.
 - name: privacy.restrict3rdpartystorage.heuristic.exclude_third_party_trackers
   type: bool
@@ -20511,6 +20488,13 @@
   value: @IS_NIGHTLY_BUILD@
   mirror: always
 
+# Whether external resource documents (e.g. the documents referenced by
+# <svg:use href="other.svg#id">) may only load data: URL subresources.
+- name: svg.external-resource-document.only-allow-data-urls
+  type: bool
+  value: true
+  mirror: always
+
 #---------------------------------------------------------------------------
 # Prefs starting with "telemetry."
 #---------------------------------------------------------------------------
@@ -21735,6 +21719,20 @@
 - name: widget.macos.pip-player-accessibility-frontmost.enabled
   type: bool
   value: true
+  mirror: always
+
+# Whether releasing a force click which shows the dictionary popup doesn't
+# cause a click, like in Safari.
+- name: widget.macos.force-click-lookup-prevents-click
+  type: bool
+  value: true
+  mirror: always
+
+# For tests: skip showing the dictionary popup, and notify
+# "test-dictionary-popup-skipped" observers with the looked up text instead.
+- name: widget.macos.test.skip-dictionary-popup
+  type: bool
+  value: false
   mirror: always
 #endif
 

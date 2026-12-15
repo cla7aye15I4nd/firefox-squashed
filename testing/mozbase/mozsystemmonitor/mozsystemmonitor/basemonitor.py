@@ -121,6 +121,21 @@ except Exception:
     have_psutil = False
 
 
+def _create_time_correction():
+    """On Linux, psutil's boot time comes from the btime field of /proc/stat,
+    which is truncated to whole seconds. This shifts process creation times
+    earlier by up to one second: this returns how much to add to them."""
+    if not sys.platform.startswith("linux"):
+        return 0
+    return min(
+        max(
+            time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) - psutil.boot_time(),
+            0,
+        ),
+        1,
+    )
+
+
 def get_disk_io_counters():
     try:
         io_counters = psutil.disk_io_counters()
@@ -214,20 +229,9 @@ def _collect(pipe, poll_interval):
 
         last_process_sample = None
 
-        # On Linux, psutil's boot time comes from the btime field of
-        # /proc/stat, which is truncated to whole seconds. This shifts
-        # process creation times earlier by up to one second.
         create_time_correction = 0
-        if process_sampling_interval is not None and sys.platform.startswith("linux"):
-            create_time_correction = min(
-                max(
-                    time.time()
-                    - time.clock_gettime(time.CLOCK_BOOTTIME)
-                    - psutil.boot_time(),
-                    0,
-                ),
-                1,
-            )
+        if process_sampling_interval is not None:
+            create_time_correction = _create_time_correction()
 
         def update_known_processes(force=False):
             nonlocal known_processes, last_process_sample
@@ -534,8 +538,7 @@ class BaseResourceMonitor:
         self.poll_interval = poll_interval
 
         if self._to_parent_path:
-            self.start_timestamp = time.time()
-            self.start_time = time.monotonic()
+            self._set_time_origin()
             return
 
         if psutil is None:
@@ -569,8 +572,7 @@ class BaseResourceMonitor:
         self._virt_len = len(virt)
         self._swap_type = type(swap)
         self._swap_len = len(swap)
-        self.start_timestamp = time.time()
-        self.start_time = time.monotonic()
+        self._set_time_origin()
 
         self._pipe, child_pipe = multiprocessing.Pipe(True)
 
@@ -582,6 +584,10 @@ class BaseResourceMonitor:
         if self._running:
             self._pipe.send(("terminate",))
             self._process.join()
+
+    def _set_time_origin(self):
+        self.start_timestamp = time.time()
+        self.start_time = time.monotonic()
 
     def convert_to_monotonic_time(self, timestamp):
         return timestamp - self.start_timestamp + self.start_time
@@ -612,7 +618,7 @@ class BaseResourceMonitor:
                 warnings.warn(f"failed to open {self._to_parent_path}: {e}")
                 return
             self._running = True
-            self.start_time = time.monotonic()
+            self._set_time_origin()
             BaseResourceMonitor.instance = self
             atexit.register(self._atexit_stop)
             return
@@ -622,7 +628,7 @@ class BaseResourceMonitor:
 
         self._process.start()
         self._running = True
-        self.start_time = time.monotonic()
+        self._set_time_origin()
         BaseResourceMonitor.instance = self
         self._schedule_drain_timer()
 
@@ -1194,6 +1200,29 @@ class BaseResourceMonitor:
                 os.close(fd)
         except (OSError, TypeError, ValueError) as e:
             warnings.warn(f"failed to forward marker: {e}")
+
+    @staticmethod
+    def process_start_time():
+        """The time.monotonic() value at which this process was created, or
+        None without psutil."""
+        if not have_psutil:
+            return None
+        create_time = psutil.Process().create_time() + _create_time_correction()
+        return time.monotonic() - (time.time() - create_time)
+
+    @staticmethod
+    @contextmanager
+    def marker(name, text, start=None):
+        """Record the time the with block takes as a Text marker, from start
+        (a time.monotonic() value) when given, with forward_marker()."""
+        if start is None:
+            start = time.monotonic()
+        try:
+            yield
+        finally:
+            BaseResourceMonitor.forward_marker(
+                name, start, time.monotonic(), {"type": "Text", "text": text}
+            )
 
     @staticmethod
     def begin_marker(name, text, disambiguator=None, timestamp=None):
@@ -1965,7 +1994,7 @@ class BaseResourceMonitor:
             },
         )
 
-    def as_profile(self):
+    def as_profile(self):  # noqa: PLR0915
         """Convert the recorded data to an object suitable for import into the firefox profiler"""
         profile_time = time.monotonic()
         start_time = self.start_time

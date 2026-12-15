@@ -21,6 +21,7 @@ import functools
 import gc
 import inspect
 import logging
+import marshal
 import os
 import pickle
 import re
@@ -109,11 +110,36 @@ def _call_class_factory(factory, args, kwargs):
     return factory(*args, **kwargs)
 
 
+def _unique(objects):
+    return list({id(o): o for o in objects}.values())
+
+
+@functools.cache
+def _slot_names(cls):
+    """Returns the names of the slots of the instances of a class that
+    _ContextPickler rebuilds without their constructor, or None for other
+    classes."""
+    if cls is TemplateFunction or not cls.__module__.startswith((
+        "mozbuild.",
+        "mozpack.",
+    )):
+        return None
+    result = []
+    for c in cls.__mro__:
+        names = c.__dict__.get("__slots__", ())
+        for name in (names,) if isinstance(names, str) else names:
+            if name not in ("__dict__", "__weakref__"):
+                result.append(name)
+    return tuple(result)
+
+
 class _ContextPickler(pickle.Pickler):
     """Pickler for the contexts a worker process reads.
 
     Objects that both processes have (the config, the finder, ...) are sent
-    as their index in ``shared``. Classes created by ``class_factory``
+    as references to the memo, which each pickle starts by filling with them
+    in the order of ``shared`` without duplicates, so the unpickler must get
+    the same ``shared``. Classes created by ``class_factory``
     functions are sent as the call that created them. Other mozbuild objects
     are rebuilt without calling their constructors or their overridden
     mutators, which validate, normalize or have side effects, all of which
@@ -122,10 +148,25 @@ class _ContextPickler(pickle.Pickler):
 
     def __init__(self, file, shared):
         super().__init__(file, protocol=pickle.HIGHEST_PROTOCOL)
-        self._shared = {id(o): i for i, o in enumerate(shared)}
+        shared = _unique(shared)
+        self._file = file
+        self._shared_memo = {id(o): (i, o) for i, o in enumerate(shared)}
+        self._prologue = b"".join(
+            pickle.BININT
+            + i.to_bytes(4, "little", signed=True)
+            + pickle.BINPERSID
+            + pickle.MEMOIZE
+            + pickle.POP
+            for i in range(len(shared))
+        )
 
-    def persistent_id(self, obj):
-        return self._shared.get(id(obj))
+    def dump(self, obj):
+        # The unpickler memoizes the shared objects at the indices they have
+        # in self.memo, so that they are pickled as references to the memo,
+        # without the cost of a persistent_id call for every object.
+        self.memo = dict(self._shared_memo)
+        self._file.write(self._prologue)
+        super().dump(obj)
 
     def reducer_override(self, obj):
         cls = type(obj)
@@ -137,7 +178,7 @@ class _ContextPickler(pickle.Pickler):
             # Contexts have weak references to the sandbox that filled them,
             # which doesn't outlive the reading.
             return type(None), ()
-        if not cls.__module__.startswith(("mozbuild.", "mozpack.")):
+        if (slot_names := _slot_names(cls)) is None:
             return NotImplemented
         attrs = getattr(obj, "__dict__", None)
         items = None
@@ -160,22 +201,18 @@ class _ContextPickler(pickle.Pickler):
         else:
             args = (cls, None, None, None)
         slots = {}
-        for c in cls.__mro__:
-            names = c.__dict__.get("__slots__", ())
-            for name in (names,) if isinstance(names, str) else names:
-                if name in ("__dict__", "__weakref__"):
-                    continue
-                try:
-                    slots[name] = object.__getattribute__(obj, name)
-                except AttributeError:
-                    pass
+        for name in slot_names:
+            try:
+                slots[name] = object.__getattribute__(obj, name)
+            except AttributeError:
+                pass
         return _new_object, args, (attrs, slots, items), None, None, _set_object_state
 
 
 class _ContextUnpickler(pickle.Unpickler):
     def __init__(self, file, shared):
         super().__init__(file)
-        self._shared = shared
+        self._shared = _unique(shared)
 
     def persistent_load(self, pid):
         return self._shared[pid]
@@ -510,6 +547,15 @@ class MozbuildSandbox(Sandbox):
         return template_wrapper
 
 
+def _rebuild_template_function(path, name, code, defaults, global_name):
+    template = object.__new__(TemplateFunction)
+    template.path = path
+    template.name = name
+    template._global_name = global_name
+    template._func = types.FunctionType(marshal.loads(code), {}, name, defaults)
+    return template
+
+
 class TemplateFunction:
     def __init__(self, func, sandbox):
         self.path = func.__code__.co_filename
@@ -579,6 +625,18 @@ class TemplateFunction:
             self._func.__closure__,
         )
         sandbox.exec_function(func, args, kwargs, self.path, becomes_current_path=False)
+
+    def __reduce__(self):
+        return (
+            _rebuild_template_function,
+            (
+                self.path,
+                self.name,
+                marshal.dumps(self._func.__code__),
+                self._func.__defaults__,
+                self._global_name,
+            ),
+        )
 
     class RewriteName(ast.NodeTransformer):
         """AST Node Transformer to rewrite variable accesses to go through

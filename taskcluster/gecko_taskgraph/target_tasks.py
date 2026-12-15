@@ -290,9 +290,10 @@ def accept_raptor_android_build(platform):
         return False
     if "shippable" not in platform:
         return False
-    # Bug 2096592 - p6 and s24 are disabled until their Python is upgraded.
-    if "p6" in platform or "s24" in platform:
-        return False
+    if "p6" in platform and "aarch64" in platform:
+        return True
+    if "s24" in platform and "aarch64" in platform:
+        return True
     if "a55" in platform and "aarch64" in platform:
         return True
     return False
@@ -924,12 +925,12 @@ def target_tasks_general_perf_testing(full_task_graph, parameters, graph_config)
     Select tasks required for running performance tests 3 times a week.
     """
 
-    def filter(task):
+    def filter(task):  # noqa: PLR0912
         platform = task.attributes.get("test_platform")
         attributes = task.attributes
         if attributes.get("unittest_suite") != "raptor":
             return False
-        if attributes.get("ab_profiles"):
+        if attributes.get("ab_profiles") or attributes.get("ab_task"):
             return False
 
         try_name = attributes.get("raptor_try_name")
