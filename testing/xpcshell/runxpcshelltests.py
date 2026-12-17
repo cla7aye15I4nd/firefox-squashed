@@ -1704,9 +1704,7 @@ class XPCShellTests:
             return
 
         # Enable the profiler by default with a feature set chosen to keep
-        # overhead low while still producing useful profiles: the platform
-        # defaults minus `stackwalk` and `fileioall` (both too expensive),
-        # plus `ipcmessages` and `memory` so IPC and memory tracks show up.
+        # overhead low while still producing useful profiles.
         #
         # The profiler is left disabled under ThreadSanitizer, where it causes
         # too many failures.
@@ -1714,7 +1712,7 @@ class XPCShellTests:
             self.env.setdefault("MOZ_PROFILER_STARTUP", "1")
             self.env.setdefault(
                 "MOZ_PROFILER_STARTUP_FEATURES",
-                "java,js,screenshots,processcpu,ipcmessages,memory",
+                "js,processcpu,ipcmessages,memory",
             )
 
             # Set the sampling interval to 10ms to reduce the sampling overhead
@@ -1731,6 +1729,13 @@ class XPCShellTests:
         self.buildCoreEnvironment()
         if sys.platform == "win32":
             self.env["PATH"] = self.env["PATH"] + ";" + self.xrePath
+            if self.variant == "msix" and self.utility_path:
+                # Processes outside the MSIX package (e.g. the test servers)
+                # can't load libraries from its install directory, so they
+                # need the NSS libraries shipped in the utility path.
+                self.env["PATH"] = (
+                    os.path.abspath(self.utility_path) + ";" + self.env["PATH"]
+                )
         elif sys.platform in ("os2emx", "os2knix"):
             os.environ["BEGINLIBPATH"] = self.xrePath + ";" + self.env["BEGINLIBPATH"]
             os.environ["LIBPATHSTRICT"] = "T"
