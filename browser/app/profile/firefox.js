@@ -758,6 +758,11 @@ pref("browser.urlbar.showSearchTerms.featureGate", false);
 // a default search engine results page.
 pref("browser.urlbar.showSearchTerms.enabled", true);
 
+// Whether a page load keeps the value the user is editing in the address bar,
+// showing the page's address in a footer instead, until the address bar loses
+// focus.
+pref("browser.urlbar.stickyEdit.featureGate", false);
+
 // Whether the urlbar displays one-offs to filter searches to history,
 // bookmarks, or tabs.
 pref("browser.urlbar.shortcuts.bookmarks", true);
@@ -2505,6 +2510,7 @@ pref("browser.smartwindow.auth.guest.token", "");
 pref("browser.smartwindow.tos.consentTime", 0);
 pref("browser.smartwindow.apiKey", "");
 pref("browser.smartwindow.model", "");
+pref("browser.smartwindow.memories.dailyDigest.enabled", false);
 pref("browser.smartwindow.memories.generateFromHistory", true);
 pref("browser.smartwindow.memories.generateFromConversation", true);
 pref("browser.smartwindow.memories.hasSeenMemories", false);

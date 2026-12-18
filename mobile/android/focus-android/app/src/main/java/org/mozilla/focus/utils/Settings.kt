@@ -137,6 +137,13 @@ class Settings(private val context: Context) : PreferencesHolder {
             false,
         )
 
+    /** Persists whether search suggestions are enabled. */
+    fun setShowSearchSuggestions(enabled: Boolean) {
+        preferences.edit {
+            putBoolean(getPreferenceKey(R.string.pref_key_show_search_suggestions), enabled)
+        }
+    }
+
     /** Checks if web fonts should be blocked for performance. Defaults to false. */
     fun shouldBlockWebFonts(): Boolean =
         preferences.getBoolean(
@@ -195,12 +202,26 @@ class Settings(private val context: Context) : PreferencesHolder {
             true,
         )
 
+    /** Persists whether URL autocomplete should use the shipped (pre-installed) domain list. */
+    fun setAutocompleteFromShippedDomainList(enabled: Boolean) {
+        preferences.edit {
+            putBoolean(getPreferenceKey(R.string.pref_key_autocomplete_preinstalled), enabled)
+        }
+    }
+
     /** Checks if URL autocomplete should use the custom (user-added) domain list. Defaults to true. */
     fun shouldAutocompleteFromCustomDomainList() =
         preferences.getBoolean(
             getPreferenceKey(R.string.pref_key_autocomplete_custom),
             true,
         )
+
+    /** Persists whether URL autocomplete should use the custom (user-added) domain list. */
+    fun setAutocompleteFromCustomDomainList(enabled: Boolean) {
+        preferences.edit {
+            putBoolean(getPreferenceKey(R.string.pref_key_autocomplete_custom), enabled)
+        }
+    }
 
     /** Checks if ad trackers should be blocked. Defaults to true. */
     fun shouldBlockAdTrackers() =

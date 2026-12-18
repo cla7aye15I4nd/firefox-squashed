@@ -4480,12 +4480,6 @@ nsresult Document::InitPermissionsPolicy(nsIChannel* aChannel) {
     InitPermissionsPolicy(AsVariant(Nothing{}));
   }
 
-  // We don't want to parse the http Permissions-Policy header if this pref is
-  // off.
-  if (!StaticPrefs::dom_security_permissionsPolicy_header_enabled()) {
-    return NS_OK;
-  }
-
   nsCOMPtr<nsIHttpChannel> httpChannel;
   nsresult rv = GetHttpChannelHelper(aChannel, getter_AddRefs(httpChannel));
   if (NS_WARN_IF(NS_FAILED(rv))) {
@@ -4500,8 +4494,11 @@ nsresult Document::InitPermissionsPolicy(nsIChannel* aChannel) {
   nsAutoCString value;
   rv = httpChannel->GetResponseHeader("Permissions-Policy"_ns, value);
   if (NS_SUCCEEDED(rv)) {
-    PermissionsPolicy()->SetDeclaredHeaderPolicy(
-        this, NS_ConvertUTF8toUTF16(value), NodePrincipal());
+    SetUseCounter(UseCounter::eUseCounter_custom_PermissionsPolicyHeader);
+    if (StaticPrefs::dom_security_permissionsPolicy_header_enabled()) {
+      PermissionsPolicy()->SetDeclaredHeaderPolicy(
+          this, NS_ConvertUTF8toUTF16(value), NodePrincipal());
+    }
   }
 
   return NS_OK;
@@ -9256,7 +9253,7 @@ void Document::ImportRuleLoaded(StyleSheet& aSheet) {
   }
 }
 
-void Document::RuleRemoved(StyleSheet& aSheet, css::Rule& aRule) {
+void Document::RuleWillBeRemoved(StyleSheet& aSheet, css::Rule& aRule) {
   if (aSheet.IsApplicable()) {
     ApplicableStylesChanged();
   }
@@ -19688,7 +19685,10 @@ void Document::ReportHasScrollLinkedEffect(
     // Report to console just once.
     nsContentUtils::ReportToConsole(
         nsIScriptError::warningFlag, "Async Pan/Zoom"_ns, this,
-        PropertiesFile::LAYOUT_PROPERTIES, "ScrollLinkedEffectFound3");
+        FluentResourceFile::LAYOUT, "layout-scroll-linked-effect-found"_ns,
+        {{"url"_ns,
+          "https://firefox-source-docs.mozilla.org/performance/"
+          "scroll-linked_effects.html"_ns}});
   }
 
   mLastScrollLinkedEffectDetectionTime = aTimeStamp;
