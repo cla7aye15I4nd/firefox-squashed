@@ -24,10 +24,30 @@ import { readStructuredMetadata } from "moz-src:///browser/components/aiwindow/u
 
 /**
  * @typedef {object} SuggestionRequest
+ * @property {?string} [answer] - The model's answer as it came, with any
+ *   suggestions that were dropped.
+ * @property {number} [durationMs] - How long reading the page and asking
+ *   took.
  * @property {string} [error] - Why the request failed.
  * @property {boolean} loading - Whether it's still waiting to be sent or for
  *   the answer.
+ * @property {?string} [model] - The model asked.
+ * @property {SentPrompt} [sent] - What the model was sent, page content
+ *   included.
+ * @property {?("rate_limited"|"sensitive")} [skipped] - Why the model wasn't
+ *   asked.
  * @property {Suggestion[]} [suggestions] - The answer.
+ */
+
+/**
+ * @typedef {object} SentPrompt
+ * @property {object} parameters - The inference parameters, with the
+ *   answer's JSON schema.
+ * @property {string} prompt - The message sent, the template filled in.
+ * @property {string} template - The prompt without its placeholders' limits,
+ *   which renderPrompt fills in from values.
+ * @property {Record<string, string | number | boolean>} values - What each
+ *   placeholder was filled in with.
  */
 
 const lazy = XPCOMUtils.declareLazy({
@@ -38,6 +58,8 @@ const lazy = XPCOMUtils.declareLazy({
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   getLocalIsoTime:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  isGenerationRateLimited:
+    "moz-src:///browser/components/aiwindow/models/ConversationSuggestions.sys.mjs",
   JsonSchema: "resource://gre/modules/JsonSchema.sys.mjs",
   KINDS:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsKinds.sys.mjs",
@@ -49,7 +71,12 @@ const lazy = XPCOMUtils.declareLazy({
   renderPrompt: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   sanitizeUntrustedContent:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  SensitiveInfoDetector:
+    "moz-src:///browser/components/aiwindow/models/memories/SensitiveInfoDetector.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+  waitAfterRateLimit:
+    "moz-src:///browser/components/aiwindow/models/ConversationSuggestions.sys.mjs",
+  sensitiveInfoDetector: () => new lazy.SensitiveInfoDetector(),
   suggestionValidator: () => new lazy.JsonSchema.Validator(SUGGESTION_SCHEMA),
   metadataListLength: {
     pref: "browser.smartwindow.actionsToolbar.metadataListLength",
@@ -247,7 +274,11 @@ const PROMPT_VALUES = {
     tab.documentGlobal.gBrowser.tabs
       .filter(other => {
         const uri = other.linkedBrowser.currentURI;
-        return other != tab && (uri.schemeIs("http") || uri.schemeIs("https"));
+        return (
+          other != tab &&
+          (uri.schemeIs("http") || uri.schemeIs("https")) &&
+          !isSensitive(other.label, uri.spec)
+        );
       })
       .sort((a, b) => b.lastAccessed - a.lastAccessed)
       .slice(0, limit)
@@ -258,6 +289,39 @@ const PROMPT_VALUES = {
   time: () =>
     `${lazy.getLocalIsoTime() ?? ""} ${Intl.DateTimeFormat().resolvedOptions().timeZone}`.trim(),
 };
+
+/**
+ * @param {MozBrowser} browser
+ * @param {boolean} automatic - Whether it would ask without a click.
+ * @returns {?("rate_limited"|"sensitive")} Why the model can't be asked about
+ *   the browser's page: MLPA asked to wait, or it would ask on its own and the
+ *   title or URL looks sensitive, as history does for memories.
+ */
+export function skipReason(browser, automatic) {
+  if (lazy.isGenerationRateLimited()) {
+    return "rate_limited";
+  }
+  if (!automatic) {
+    return null;
+  }
+  return isSensitive(browser.contentTitle, browser.currentURI.spec)
+    ? "sensitive"
+    : null;
+}
+
+/**
+ * @param {...string} texts - A page's title and URL.
+ * @returns {boolean} Whether any looks sensitive, as history does for
+ *   memories.
+ */
+function isSensitive(...texts) {
+  const detector = lazy.sensitiveInfoDetector;
+  return texts.some(
+    text =>
+      detector.containsSensitiveInfo(text) ||
+      detector.containsSensitiveKeywords(text)
+  );
+}
 
 /**
  * Fills in the toolbar's prompt for the page shown in a tab and asks the
@@ -273,6 +337,8 @@ const PROMPT_VALUES = {
  * @param {?PageInfo} [options.pageInfo] - What the page declares it is.
  * @param {string} options.prompt - The template, with placeholders PROMPT_VALUES
  *   reads.
+ * @param {SuggestionRequest} options.request - Gets the model asked and its whole
+ *   answer.
  * @param {AbortSignal} options.signal
  * @param {Set<string>} options.skipped - Placeholders to leave empty.
  * @param {string[]} options.types - Types the model can suggest.
@@ -280,7 +346,17 @@ const PROMPT_VALUES = {
  */
 export async function generateFromPrompt(
   tab,
-  { count, getLocalLabels, metadata, pageInfo, prompt, signal, skipped, types }
+  {
+    count,
+    getLocalLabels,
+    metadata,
+    pageInfo,
+    prompt,
+    request,
+    signal,
+    skipped,
+    types,
+  }
 ) {
   // Limit of each placeholder the prompt uses, if it has one.
   const used = new Map();
@@ -313,6 +389,9 @@ export async function generateFromPrompt(
   const allowed = types.filter(
     type => type != "jump" || values.page_anchors || values.page_text
   );
+  if (!allowed.length) {
+    return [];
+  }
   if (used.has("local_actions")) {
     const labels = skipped.has("local_actions") ? [] : await getLocalLabels();
     values.local_actions = labels
@@ -324,30 +403,47 @@ export async function generateFromPrompt(
   }
   signal.throwIfAborted();
   // TODO: Bug 2092649 - proper prompt feature instead of pref and chat model
-  const conversation = await lazy.buildConversation(lazy.MODEL_FEATURES.CHAT);
-  conversation.addUserMessage(lazy.renderPrompt(template, values));
-  const result = await conversation.run({
-    inferenceParams: {
-      response_format: lazy.makeJSONSchemaBlob("SmartActions", {
-        type: "object",
-        properties: {
-          actions: {
-            type: "array",
-            items: {
-              ...SUGGESTION_SCHEMA,
-              properties: {
-                ...SUGGESTION_SCHEMA.properties,
-                type: { type: "string", enum: allowed },
-              },
+  const conversation = await lazy.buildConversation(lazy.MODEL_FEATURES.CHAT, {
+    maxRetries: 0,
+  });
+  request.model = conversation.engine.model;
+  const message = lazy.renderPrompt(template, values);
+  conversation.addUserMessage(message);
+  const inferenceParams = {
+    response_format: lazy.makeJSONSchemaBlob("SmartActions", {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          items: {
+            ...SUGGESTION_SCHEMA,
+            properties: {
+              ...SUGGESTION_SCHEMA.properties,
+              type: { type: "string", enum: allowed },
             },
           },
         },
-        required: ["actions"],
-      }),
-    },
-    signal,
-    token: await lazy.AuthProvider.getToken(),
-  });
+      },
+      required: ["actions"],
+    }),
+  };
+  request.sent = {
+    parameters: { ...conversation.parameters, ...inferenceParams },
+    prompt: message,
+    template,
+    values,
+  };
+  const result = await conversation
+    .run({
+      inferenceParams,
+      signal,
+      token: await lazy.AuthProvider.getToken(),
+    })
+    .catch(error => {
+      lazy.waitAfterRateLimit(error, conversation.engine);
+      throw error;
+    });
+  request.answer = result?.finalOutput ?? null;
   const actions = lazy.parseAndExtractJSON(result, {})?.actions;
   return Array.isArray(actions)
     ? actions.filter(
@@ -404,6 +500,18 @@ export class SuggestionRequests {
     this.#entries.delete(page);
     this.#entries.set(page, entry);
     return entry.request;
+  }
+
+  /**
+   * Lists the kept requests, least recently shown first, without marking
+   * any as shown.
+   *
+   * @yields {[string, SuggestionRequest]} A page and its request.
+   */
+  *entries() {
+    for (const [page, { request }] of this.#entries) {
+      yield [page, request];
+    }
   }
 
   /**
@@ -488,6 +596,15 @@ export class SuggestionRequests {
 
   /**
    * @param {?string} page
+   * @returns {Promise<void>} Resolves once the page's request settles or is
+   *   dropped.
+   */
+  settled(page) {
+    return this.#entries.get(page)?.settled ?? Promise.resolve();
+  }
+
+  /**
+   * @param {?string} page
    * @param {?RequestEntry} [entry] - The request to cancel and drop.
    */
   #delete(page, entry = this.#entries.get(page)) {
@@ -547,9 +664,15 @@ export class SuggestionRequests {
     );
   }
 
-  clear() {
-    for (const page of [...this.#entries.keys()]) {
-      this.#delete(page);
+  /**
+   * @param {object} [options]
+   * @param {boolean} [options.keepAnswers] - Cancel only unfinished requests.
+   */
+  clear({ keepAnswers = false } = {}) {
+    for (const [page, entry] of this.#entries) {
+      if (!keepAnswers || entry.controller) {
+        this.#delete(page, entry);
+      }
     }
   }
 }

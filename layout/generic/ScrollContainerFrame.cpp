@@ -28,6 +28,7 @@
 #include "VisualViewport.h"
 #include "WindowRenderer.h"
 #include "gfxPlatform.h"
+#include "mozilla/AbsoluteContainingBlock.h"
 #include "mozilla/Attributes.h"
 #include "mozilla/ContentEvents.h"
 #include "mozilla/DisplayPortUtils.h"
@@ -3900,23 +3901,8 @@ class nsDisplayListFocus final : public nsPaintedDisplayItem {
   }
 
   Maybe<nsCSSBorderRenderer> Renderer(DrawTarget* aDt) const {
-    auto* listFrame = static_cast<nsListControlFrame*>(Frame());
-    auto* option = listFrame->GetCurrentOption();
-    if (!option) {
-      return {};
-    }
-    nsIFrame* frame = option->GetPrimaryFrame();
-    if (!frame) {
-      return {};
-    }
-    nscolor color = LookAndFeel::Color(
-        option->Selected() ? LookAndFeel::ColorID::Selecteditemtext
-                           : LookAndFeel::ColorID::Selecteditem,
-        frame);
-    auto rect = frame->GetRectRelativeToSelf() + frame->GetOffsetTo(listFrame) +
-                ToReferenceFrame();
-    return Some(
-        nsCSSRendering::GetBorderRendererForFocus(listFrame, aDt, rect, color));
+    return static_cast<nsListControlFrame*>(Frame())->ListFocusRenderer(
+        aDt, ToReferenceFrame());
   }
 
   MOZ_COUNTED_DTOR_FINAL(nsDisplayListFocus)
@@ -4193,13 +4179,12 @@ void ScrollContainerFrame::BuildDisplayList(nsDisplayListBuilder* aBuilder,
       // clipped to the displayport. This ensures that within the bounds
       // of the scroll frame, the scrolled content is always hit, even
       // if we are checkerboarding.
-      CompositorHitTestInfo info =
-          mScrolledFrame->GetCompositorHitTestInfoWithoutPointerEvents(
-              aBuilder);
-
-      if (mScrolledFrame->Style()->PointerEvents() !=
-              StylePointerEvents::None &&
-          info != CompositorHitTestInvisibleToHit) {
+      const CompositorHitTestInfo info =
+          mScrolledFrame->GetCompositorHitTestInfo(aBuilder);
+      if (info != CompositorHitTestInvisibleToHit) {
+        MOZ_ASSERT(
+            info ==
+            mScrolledFrame->GetCompositorHitTestInfoForDescendants(aBuilder));
         auto* hitInfo =
             MakeDisplayItemWithIndex<nsDisplayCompositorHitTestInfo>(
                 aBuilder, mScrolledFrame, 1);
@@ -6466,6 +6451,21 @@ void ScrollContainerFrame::UpdateMinimumScaleSize(
   mIsUsingMinimumScaleSize = true;
 }
 
+static bool HasFixedPosChildPaintedWithoutFixedPosItem(nsIFrame* aViewport) {
+  if (!aViewport->IsAbsoluteContainer()) {
+    return false;
+  }
+  for (nsIFrame* child :
+       aViewport->GetAbsoluteContainingBlock()->GetChildList()) {
+    if (child->HasDisplayItems() &&
+        !child->HasDisplayItem(
+            uint32_t(DisplayItemType::TYPE_FIXED_POSITION))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool ScrollContainerFrame::ReflowFinished() {
   mPostedReflowCallback = false;
 
@@ -6583,12 +6583,16 @@ bool ScrollContainerFrame::ReflowFinished() {
   // becoming non-zero and hence will be activated on the next paint so that we
   // can mark it modified so that all of its children will get their display
   // list rebuilt so their ASR is updated to this new parent ASR that is
-  // inserted by the activation. We use as many conditions as possible to try to
-  // limit potential performance decreases caused by HasDisplayPort,
-  // WantAsyncScroll, and MarkNeedsDisplayItemRebuild (the rebuild it triggers).
-  if (mScrollPortOrScrolledAreaBoundsChanged &&
-      mInactiveWithActiveDescendantScrollFrames && !IsFrameModified() &&
-      !DisplayPortUtils::HasDisplayPort(GetContent()) && WantAsyncScroll()) {
+  // inserted by the activation. A root scroll frame needs the same if a
+  // position:fixed child of the viewport was painted without an
+  // nsDisplayFixedPosition, which it gets once the root scroll frame has a
+  // displayport. We use as many conditions as possible to try to limit
+  // potential performance decreases caused by HasDisplayPort, WantAsyncScroll,
+  // and MarkNeedsDisplayItemRebuild (the rebuild it triggers).
+  if (mScrollPortOrScrolledAreaBoundsChanged && !IsFrameModified() &&
+      !DisplayPortUtils::HasDisplayPort(GetContent()) && WantAsyncScroll() &&
+      (mInactiveWithActiveDescendantScrollFrames ||
+       (mIsRoot && HasFixedPosChildPaintedWithoutFixedPosItem(GetParent())))) {
     MarkNeedsDisplayItemRebuild();
   }
 

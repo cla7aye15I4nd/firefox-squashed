@@ -871,12 +871,12 @@ socorro-cli:
         add-prefix: socorro-cli/
 
 stmo-cli:
-    description: stmo-cli 0.17.0 source code
+    description: stmo-cli 0.18.0 source code
     fetch:
         type: static-url
-        url: https://crates.io/api/v1/crates/stmo-cli/0.17.0/download
-        sha256: b944b1d48e717b02a426d58598435cae1438a6c72984c0ef1ef4bafb5e4fdd71
-        size: 122169
+        url: https://crates.io/api/v1/crates/stmo-cli/0.18.0/download
+        sha256: 544d95f83b47bc9e7f581965549b5868100c8b28f3839cf07d358e0e48a5825d
+        size: 126443
         artifact-name: stmo-cli.tar.zst
         strip-components: 1
         add-prefix: stmo-cli/
@@ -908,7 +908,7 @@ firefox-profiler:
     fetch:
         type: git
         repo: https://github.com/firefox-devtools/profiler
-        revision: 2ef76ec9336574c4019450fb1a1c6d78a0200424
+        revision: 3be2387f2e1feb673e383fcfc3c3c9445e3adc59
 
 # See https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads
 # We can't catch regressions from these updates in CI. Testing should focus on

@@ -14,6 +14,7 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @typedef {object} ToolbarAction
  * @property {boolean} [busy] - Whether clicking it does nothing until its
  *   work finishes. The button keeps the focus, unlike a disabled one.
+ * @property {boolean} [disabled] - Whether the button can't be clicked.
  * @property {string} [iconSrc] - Icon shown before the label.
  * @property {object} [l10nArgs] - Arguments for l10nId.
  * @property {string} [l10nId] - Fluent id for the button's text or tooltip.
@@ -21,6 +22,11 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @property {string} [popup] - What kind of popup the button opens.
  * @property {(event?: MouseEvent) => ?Promise<void>} run - Runs the action and
  *   defers another activation until a returned promise settles.
+ * @property {"local" | "model"} [source] - Whether the browser found it on
+ *   the device, from what it knows about the page, or the model suggested
+ *   it. The button asking for suggestions has none.
+ * @property {Suggestion} [suggestion] - What the model answered, for a model's
+ *   action.
  * @property {boolean} [supportsMiddleClick] - Whether middle click runs it.
  * @property {string} [type] - The feature the action offers.
  */
@@ -130,6 +136,7 @@ export function jumpAction(win, label, text) {
       // Like a skip link, so keyboard and screen reader users continue there.
       browser.focus();
     },
+    type: "jump",
   };
 }
 
@@ -162,11 +169,12 @@ function searchAction(win, label) {
 
 /**
  * @param {ChromeWindow} win
+ * @param {Set<string>} disabled - Action types the user turned off.
  * @returns {string[]} Available action types the model can suggest.
  */
-export function suggestionTypes(win) {
+export function suggestionTypes(win, disabled) {
   return Object.keys(ACTION_TYPES).filter(
-    type => ACTION_TYPES[type].available?.(win) ?? true
+    type => !disabled.has(type) && (ACTION_TYPES[type].available?.(win) ?? true)
   );
 }
 

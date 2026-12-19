@@ -5,6 +5,8 @@ permalink: /changelog/
 ---
 
 # 164.0 (In Development)
+* **support-ktx**
+  * ⚠️ **Breaking change**: Removed `Activity.reportFullyDrawnSafe`. Since AndroidX Activity 1.13.1, `ComponentActivity.reportFullyDrawn()` catches the `SecurityException` it worked around; call `reportFullyDrawn()` on a `ComponentActivity` instead. [Bug 2107569](https://bugzilla.mozilla.org/show_bug.cgi?id=2107569)
 * **ui-icons**
   * ⚠️ **Breaking change**: Removed the error page illustrations `mozac_error_asleep`, `mozac_error_confused`, `mozac_error_eye_roll`, `mozac_error_hourglass`, `mozac_error_inspect`, `mozac_error_lock`, `mozac_error_no_internet`, `mozac_error_no_internet_connection`, `mozac_error_question_file`, `mozac_error_shred_file`, `mozac_error_surprised` and `mozac_error_unplugged`, both their string resources and their SVG assets. A custom `ErrorStringsProvider` using them should switch to the new illustrations. [Bug 2067810](https://bugzilla.mozilla.org/show_bug.cgi?id=2067810)
   * 🆕 Added the Kit error page illustrations `mozac_error_kit_head_tilt`, `mozac_error_kit_peek` and `mozac_error_kit_plug`, as string resources naming their SVG assets. [Bug 2067810](https://bugzilla.mozilla.org/show_bug.cgi?id=2067810)
@@ -16,11 +18,13 @@ permalink: /changelog/
   * 🆕 Added an optional `itemToScrollTo` parameter to `AccessibilitySettings` that scrolls the given `AccessibilitySettingsItem` into view when the screen is first shown. [Bug 2102968](https://bugzilla.mozilla.org/show_bug.cgi?id=2102968)
   * ⚠️ **Behavior change**: Switching off automatic font sizing in `AccessibilitySettings` no longer calls `AccessibilitySettingChanged.onFontSizeFactorChanged`. The factor is unchanged, so consumers that reload the page on both callbacks now reload once. [Bug 2102968](https://bugzilla.mozilla.org/show_bug.cgi?id=2102968)
 * **compose-base**
+  * 🆕 Added `TopAppBar`, a top app bar with an up navigation button, a single line heading title, trailing actions, window insets that default to none and a multi-select mode that shows a selection title in the primary colors, and `TopAppBarIconButton` for its actions. [Bug 2104766](https://bugzilla.mozilla.org/show_bug.cgi?id=2104766)
   * 🆕 Added an `AcornTheme` overload that takes a `Theme` and applies its colors, color scheme and gradients. [Bug 2101359](https://bugzilla.mozilla.org/show_bug.cgi?id=2101359)
   * ⚠️ **Behavior change**: `StatusBadge(status: String, ...)` no longer uppercases `status`. Pass a string that is already cased for display. [Bug 2092187](https://bugzilla.mozilla.org/show_bug.cgi?id=2092187)
 * **feature-enterprise**
   * 🆕 New component: a prototype enterprise SSO sign-in flow of the Felt launcher. [Bug 2105241](https://bugzilla.mozilla.org/show_bug.cgi?id=2105241)
 * **feature-prompts**
+  * ⚠️ **Breaking change**: `CreditCardAutofillDialogFacts.CardStatus`, `DismissMethod` and `EditedField` are now enums. The string sent in the fact metadata is their `value` property. [Bug 2105637](https://bugzilla.mozilla.org/show_bug.cgi?id=2105637)
   * Added `LoginDelegate.onSelectLogin`, invoked when a login is selected from the select login prompt before it is filled, e.g. to ask the user to authenticate first. [Bug 2081840](https://bugzilla.mozilla.org/show_bug.cgi?id=2081840)
 * **service-nimbus**
   * ⚠️ **Breaking change**: Removed the `microsurvey` metrics and `NimbusMessagingControllerInterface.onMicrosurveyCompleted`, `onMicrosurveyShown`, `onMicrosurveyPrivacyNoticeTapped`, `onMicrosurveyDismissed`, `onMicrosurveySentConfirmationShown` and `onMicrosurveyStarted`. Apps define and record the microsurvey telemetry themselves, and use `onMessageClicked` and `onMessageDismissed` to record that a microsurvey was completed or dismissed. [Bug 2099417](https://bugzilla.mozilla.org/show_bug.cgi?id=2099417)

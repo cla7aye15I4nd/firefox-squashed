@@ -21,6 +21,15 @@ function getSortedRows(browser) {
 }
 
 add_setup(async function () {
+  // head.js force-enables OS auth for this directory. Turn it off: shippable
+  // builds can't fake the reauth prompt, so filling would block on it.
+  sinon.restore();
+  const oldOSAuth = FormAutofillUtils.getOSAuthEnabled();
+  FormAutofillUtils.setOSAuthEnabled(false);
+  registerCleanupFunction(() => {
+    FormAutofillUtils.setOSAuthEnabled(oldOSAuth);
+  });
+
   await switchCreditCardStore({ rust: true });
   await SpecialPowers.pushPrefEnv({ set: [[LABEL_PREF, true]] });
   await removeAllRecords();
@@ -76,9 +85,6 @@ add_task(async function test_labelOnAnotherField() {
 });
 
 add_task(async function test_labelIsNotFilled() {
-  const osKeyStoreLoginShown = OSKeyStore.canReauth()
-    ? OSKeyStoreTestUtils.waitForOSKeyStoreLogin(true)
-    : null;
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: CREDITCARD_FORM_URL },
     async function (browser) {
@@ -88,7 +94,6 @@ add_task(async function test_labelIsNotFilled() {
         await BrowserTestUtils.synthesizeKey("VK_DOWN", {}, browser);
       }
       await BrowserTestUtils.synthesizeKey("VK_RETURN", {}, browser);
-      await osKeyStoreLoginShown;
       await waitForAutofill(
         browser,
         "#cc-number",

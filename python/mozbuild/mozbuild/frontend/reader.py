@@ -22,11 +22,13 @@ import gc
 import inspect
 import logging
 import marshal
+import multiprocessing
 import os
 import pickle
 import re
 import sys
 import textwrap
+import threading
 import time
 import traceback
 import types
@@ -41,6 +43,7 @@ import mozpack.path as mozpath
 import mozshellutil
 from mach.util import record_resource_marker, resource_marker
 from mozpack.files import FileFinder
+from mozversioncontrol import get_vcs_tracked_files
 
 from mozbuild.base import ExecutionSummary
 from mozbuild.util import (
@@ -1091,6 +1094,7 @@ class BuildReader:
         # The directories of the moz.build files that a worker process
         # executed to read a subtree below them, by descent.
         self._split_parents = {}
+        self._pool_shutdown = None
 
     def summary(self):
         return ExecutionSummary(
@@ -1138,8 +1142,30 @@ class BuildReader:
                 yield gyp_context
             self._gyp_execution_time += g.execution_time
         self._gyp_file_count += len(all_gyp_paths)
-        with resource_marker("configure", "stop moz.build reader processes"):
-            self._gyp_worker_pool.shutdown()
+
+        def shutdown():
+            with resource_marker("configure", "stop moz.build reader processes"):
+                self._gyp_worker_pool.shutdown()
+
+        # config_status forks the backend workers where it can, which needs one thread.
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self._pool_shutdown = threading.Thread(target=shutdown)
+            self._pool_shutdown.start()
+        else:
+            shutdown()
+
+    def _tracked_mozbuild_paths(self):
+        paths = []
+        for subdir in ("", "comm"):
+            path = mozpath.join(self.config.topsrcdir, subdir)
+            if subdir and not os.path.exists(path):
+                continue
+            if (
+                tracked := get_vcs_tracked_files(path, ["**/moz.build"], untracked=True)
+            ) is None:
+                return None
+            paths += [mozpath.join(subdir, p) for p in tracked]
+        return paths
 
     def all_mozbuild_paths(self):
         """Iterator over all available moz.build files.
@@ -1147,6 +1173,19 @@ class BuildReader:
         This method has little to do with the reader. It should arguably belong
         elsewhere.
         """
+        base_dir = self._relevant_mozbuild_finder.base
+        # Share the ignores at the cost of a little bit of speed and readability
+        ignores = self._relevant_mozbuild_finder.ignore
+
+        if (tracked := self._tracked_mozbuild_paths()) is not None:
+            ignored = mozpath.matcher(ignores)
+            for path in tracked:
+                if ignored(path):
+                    continue
+                if os.path.exists(mozpath.join(base_dir, path)):
+                    yield path
+            return
+
         # In the future, we may traverse moz.build files by looking
         # for DIRS references in the AST, even if a directory is added behind
         # a conditional. For now, just walk the filesystem.
@@ -1154,10 +1193,6 @@ class BuildReader:
         # The implementation below replaces using
         # `self._relevant_mozbuild_finder.find("**/moz.build")`, in addition to
         # filtering out folders that contain a `config.status` file (see below).
-
-        base_dir = self._relevant_mozbuild_finder.base
-        # Share the ignores at the cost of a little bit of speed and readability
-        ignores = self._relevant_mozbuild_finder.ignore
 
         def should_include_dir(relpath, d):
             d = mozpath.join(relpath, d)

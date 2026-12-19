@@ -9,7 +9,7 @@ kotlin = "2.5.0"
 serialization = "1.13.0"
 
 # AndroidX
-activity = "1.13.0"
+activity = "1.13.1"
 annotation = "1.11.0"
 annotation-experimental = "1.6.0"
 appcompat = "1.8.0"
@@ -66,7 +66,7 @@ play-services-ads-id = "18.3.0"
 play-services-auth-blockstore = "16.4.0"
 play-services-base = "18.11.1"
 play-services-fido = "21.3.1"
-protobuf = "4.36.1"
+protobuf = "4.37.0"
 
 # Gradle plugins
 dependency-analysis = "3.21.0"
@@ -87,7 +87,7 @@ ktfmt = "0.64"
 spotless = "8.10.3"
 
 # Mozilla
-glean = "71.2.0"
+glean = "72.0.0"
 
 # Testing libraries
 androidx-test = "1.7.0"

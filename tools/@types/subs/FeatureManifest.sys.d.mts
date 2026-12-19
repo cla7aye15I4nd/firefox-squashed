@@ -4188,14 +4188,6 @@ export const FeatureManifest: {
                     pref: string;
                 };
             };
-            lowerTrackersPriority: {
-                description: string;
-                type: string;
-                setPref: {
-                    branch: string;
-                    pref: string;
-                };
-            };
             enableHttpTailing: {
                 description: string;
                 type: string;
@@ -6471,6 +6463,22 @@ export const FeatureManifest: {
             enabled: {
                 type: string;
                 fallbackPref: string;
+                description: string;
+            };
+            windowCaptureWgc: {
+                type: string;
+                setPref: {
+                    branch: string;
+                    pref: string;
+                };
+                description: string;
+            };
+            screenCaptureWgc: {
+                type: string;
+                setPref: {
+                    branch: string;
+                    pref: string;
+                };
                 description: string;
             };
         };
