@@ -1069,13 +1069,6 @@ pref("browser.highlightToSearch.enabled", true);
 pref("browser.highlightToSearch.search.enabled", true);
 pref("browser.highlightToSearch.copy.enabled", true);
 
-// Comma-separated sites where the menu is not shown because the page has its
-// own menu for selected text. A site also matches its subdomains.
-pref(
-  "browser.highlightToSearch.ignoredSites",
-  "atlassian.net,docs.google.com,read.amazon.com,read.readwise.io,hypothes.is,chatgpt.com,github.com,notion.so,notion.site,office.com,sharepoint.com,canva.com,figma.com"
-);
-
 // Whether the menu is not shown, or is hidden, when the page shows its own
 // floating menu next to the selected text.
 pref("browser.highlightToSearch.detectPageMenus", true);
@@ -2630,6 +2623,8 @@ pref("browser.smartwindow.agent.expiry.maxAgeDays", 90);
 // Lets "Write it for me" in the monitor create form fill in a generated task
 // name and condition.
 pref("browser.smartwindow.agent.suggestions.enabled", true);
+// How long monitor checks wait after a page loads for client-rendered content.
+pref("browser.smartwindow.agent.pageSettleDelayMs", 10000);
 // Gates the whole research agent, starting with the /research command.
 pref("browser.smartwindow.research.enabled", false);
 
