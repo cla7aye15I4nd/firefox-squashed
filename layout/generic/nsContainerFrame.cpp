@@ -1350,6 +1350,7 @@ bool nsContainerFrame::PushIncompleteChildren(
           }
           parent->StealFrame(childNIF);
           childNIF->AddStateBits(NS_FRAME_IS_OVERFLOW_CONTAINER);
+          childNIF->MarkSubtreeDirty();
           if (parent == this) {
             overflowIncompleteList.AppendFrame(nullptr, childNIF);
           } else {
@@ -1463,6 +1464,7 @@ void nsContainerFrame::NormalizeChildLists() {
           nsIFrame* pif = f->GetPrevInFlow();
           if (pif && pif->GetParent() == this) {
             overflowContainers->RemoveFrame(f);
+            f->MarkSubtreeDirty();
             moveToEOC.AppendFrame(nullptr, f);
           }
           f = next;
@@ -1491,6 +1493,9 @@ void nsContainerFrame::NormalizeChildLists() {
             parent != this && parent != firstNIF) {
           parent->StealFrame(childNIF);
           ReparentFrame(childNIF, parent, firstNIF);
+          // Make sure it gets reflowed, so that it pulls up its own
+          // next-in-flow.
+          childNIF->MarkSubtreeDirty();
           if (childNIF->HasAnyStateBits(NS_FRAME_IS_OVERFLOW_CONTAINER)) {
             childOCNIFs.AppendFrame(nullptr, childNIF);
           } else {

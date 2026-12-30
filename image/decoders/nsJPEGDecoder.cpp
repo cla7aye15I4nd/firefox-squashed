@@ -60,7 +60,6 @@ nsJPEGDecoder::nsJPEGDecoder(RasterImage* aImage,
                                       State::JPEG_DATA, SIZE_MAX),
              Transition::TerminateSuccess()),
       mProfile(nullptr),
-      mProfileLength(0),
       mCMSLine(nullptr),
       mDecodeStyle(aDecodeStyle),
       mIsPDF(aIsPDF) {
@@ -621,6 +620,7 @@ LexerTransition<nsJPEGDecoder::State> nsJPEGDecoder::ReadJPEGData(
                   (mInfo.input_scan_number == mInfo.output_scan_number)) {
                 mState = JPEG_DONE;
               } else {
+                ++mIntermediatePassCount;
                 mInfo.output_scanline = 0;
                 mPipe.ResetToFirstRow();
               }

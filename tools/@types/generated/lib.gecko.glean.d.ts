@@ -273,6 +273,7 @@ interface GleanImpl {
     agenticActionNotificationDisplay: GleanEventWithExtras<{ action_id?: string, active_age?: string|number, age?: string|number, agent?: string, check_time?: string, check_weekday?: string|number, enabled?: string|boolean, execution_seq?: string|number, length?: string|number, monitors?: string|number, notification_type?: string, outcome?: string|boolean, prompt_version?: string, schedule_type?: string, urls?: string|number }>;
     agenticActionPause: GleanEventWithExtras<{ action_id?: string, active_age?: string|number, age?: string|number, agent?: string, chat_id?: string, check_time?: string, check_weekday?: string|number, enabled?: string|boolean, length?: string|number, message_seq?: string|number, monitors?: string|number, prompt_version?: string, reason?: string, schedule_type?: string, source?: string, urls?: string|number }>;
     agenticActionResume: GleanEventWithExtras<{ action_id?: string, active_age?: string|number, age?: string|number, agent?: string, chat_id?: string, check_time?: string, check_weekday?: string|number, enabled?: string|boolean, length?: string|number, message_seq?: string|number, monitors?: string|number, prompt_version?: string, schedule_type?: string, source?: string, urls?: string|number }>;
+    aitabCardStateChanged: GleanEventWithExtras<{ card_state?: string, chat_id?: string }>;
     aitabCreateComplete: GleanEventWithExtras<{ components_converted?: string, components_used?: string, error?: string, filename?: string, how_initiated?: string, is_success?: string|boolean, lineno?: string|number, num_chars_out?: string|number, num_chars_read?: string|number, retry_reason?: string, seconds_elapsed?: string|number }>;
     aitabCreateInitiate: GleanEventWithExtras<{ how_initiated?: string, num_tabs?: string|number, num_tabs_total_attempted?: string|number, raw_content_len?: string|number }>;
     aitabDelete: GleanEventNoExtras;
@@ -322,7 +323,7 @@ interface GleanImpl {
     formRelevantTabsOutcome: GleanEventWithExtras<{ editor_opens?: string|number, editor_result?: string, flow_id?: string, tabs_added?: string|number, tabs_final?: string|number, tabs_kept?: string|number, tabs_removed?: string|number }>;
     formRelevantTabsRequest: GleanEventWithExtras<{ flow_id?: string, model?: string, prompt_version?: string, tabs_sent?: string|number, threshold?: string }>;
     formRelevantTabsResponse: GleanEventWithExtras<{ error?: string|boolean, error_message?: string, flow_id?: string, latency_ms?: string|number, tabs_high?: string|number, tabs_low?: string|number, tabs_medium?: string|number, tabs_selected?: string|number, tabs_used?: string|number }>;
-    getPageContent: GleanEventWithExtras<{ chat_id?: string, length?: string|number, location?: string, message_seq?: string|number, time?: string|number }>;
+    getPageContent: GleanEventWithExtras<{ chat_id?: string, error_type?: string, length?: string|number, location?: string, message_seq?: string|number, outcome?: string, time?: string|number }>;
     historyClick: GleanEventWithExtras<{ chat_id?: string, location?: string, message_seq?: string|number, position?: string|number, total?: string|number }>;
     historyDisplayed: GleanEventWithExtras<{ chat_id?: string, location?: string, message_seq?: string|number, reason?: string, total?: string|number }>;
     intentChangePreview: GleanEventWithExtras<{ chat_id?: string, current_intent?: string, location?: string, message_seq?: string|number }>;
@@ -6699,6 +6700,11 @@ interface GleanImpl {
   ipprotectionInclusions: {
     count: GleanQuantity;
     ruleApplied: GleanCounter;
+  }
+
+  kvstore: {
+    rkvMigration: Record<"already_imported"|"checkpoint_incomplete"|"cleanup_failed"|"import_failed"|"imported"|"unreadable", GleanCounter>;
+    rkvRecovery: Record<"discarded"|"failed"|"rejected"|"renamed", GleanCounter>;
   }
 
   mediaSniffer: {

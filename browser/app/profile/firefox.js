@@ -2391,6 +2391,7 @@ pref("sidebar.revamp", true);
 pref("sidebar.animation.enabled", true);
 pref("sidebar.animation.expand-on-hover.duration-ms", 200);
 pref("sidebar.animation.expand-on-hover.delay-duration-ms", 200);
+pref("sidebar.animation.expand-on-hover.collapse.delay-duration-ms", 0);
 
 // This pref is used to store user customized tools in the sidebar launcher and shouldn't be changed.
 // See https://source.firefox.dev/docs/browser/components/sidebar/docs/index.html for ways
@@ -2522,6 +2523,13 @@ pref("browser.smartwindow.auth.impl", "fxa");
 pref("browser.smartwindow.auth.guest.mode", "fetch");
 pref("browser.smartwindow.auth.guest.token", "");
 pref("browser.smartwindow.auth.guest.refusal", "");
+// For testing: one of "dynamic", "interactive" or "non-interactive" makes
+// Fastly force that challenge type on the guest verify request. Only works
+// on the dev endpoint.
+pref("browser.smartwindow.auth.guest.forceChallenge", "");
+// How many verify requests per sign-in get the header. 0 or less forces
+// every request, so the challenge never lets the user through.
+pref("browser.smartwindow.auth.guest.forceChallengeCount", 1);
 pref("browser.smartwindow.tos.consentTime", 0);
 pref("browser.smartwindow.tos.consentSource", "");
 pref("browser.smartwindow.apiKey", "");
@@ -2655,6 +2663,7 @@ pref("browser.smartwindow.telemetry.clientErrorCap", 20);
 // consecutive 429, and drops its jobs after maxRateLimitAttempts.
 // rateLimitCooldownUntil is runtime state (epoch seconds).
 pref("browser.smartwindow.llmTelemetry.requestGapMs", 4000);
+pref("browser.smartwindow.llmTelemetry.conversationGapMs", 180000);
 pref("browser.smartwindow.llmTelemetry.maxQueueLength", 200);
 pref("browser.smartwindow.llmTelemetry.maxRateLimitAttempts", 3);
 pref("browser.smartwindow.llmTelemetry.rateLimitBackoffMs", 60000);
@@ -4027,7 +4036,7 @@ pref("browser.ipProtection.enabled", false);
 // Pref to track whether the user has opted out of using IP Protection
 pref("browser.ipProtection.optedOut", false);
 // Pref to enable the autoStart feature
-pref("browser.ipProtection.features.autoStart", false);
+pref("browser.ipProtection.features.autoStart", true);
 // Prefs to track the user turning on autostart preference
 pref("browser.ipProtection.autoStartEnabled", false);
 pref("browser.ipProtection.autoRestoreEnabled", false);
@@ -4046,6 +4055,8 @@ pref("browser.ipProtection.openedPanelSince160", false);
 pref("browser.ipProtection.features.siteExceptions", true);
 // Pref to enable support for site inclusions
 pref("browser.ipProtection.features.siteInclusions", true);
+// Pref to enable the IP protection promo
+pref("browser.ipProtection.features.promo", false);
 // Pref to track if the site inclusion prompt has been shown in the VPN panel
 pref("browser.ipProtection.siteInclusionPromptShown", false);
 pref("browser.ipProtection.log", false);
@@ -4065,8 +4076,8 @@ pref("browser.ipProtection.egressLocation", "");
 pref("browser.ipProtection.locationUnlockMessageDismissed", false);
 // Pref that flips at 50%, 75%, and 90% bandwidth usage thresholds
 pref("browser.ipProtection.bandwidthThreshold", 0);
-// Tracks the highest bandwidth warning threshold (75 or 90) dismissed per surface.
-// Stored as JSON: { infobar: <number>, panel: <number> }. Reset when bandwidth resets.
+// Tracks the highest bandwidth warning infobar threshold (75 or 90) dismissed.
+// Stored as JSON: { infobar: <number> }. Reset when bandwidth resets.
 pref("browser.ipProtection.bandwidthWarningDismissedThreshold", "");
 
 // Pref to enable aboug:glean redesign.
